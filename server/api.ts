@@ -1,0 +1,1291 @@
+import express, { type NextFunction, type Request, type Response } from 'express';
+import { z } from 'zod';
+import {
+  hashPassword,
+  maskSensitive,
+  sanitizeCsvCell,
+  signJwt,
+  verifyJwt,
+  verifyPassword,
+} from './crypto.ts';
+import { getDb, persistDb } from './store.ts';
+import { buildMenuTree, collectDescendantIds } from './tree.ts';
+import type { RoleRecord, UserRecord } from './types.ts';
+
+interface AuthContext {
+  user: UserRecord;
+  roles: RoleRecord[];
+  roleCodes: string[];
+  isSuperAdmin: boolean;
+  permissions: string[];
+  tokenJti: string;
+}
+
+declare global {
+  namespace Express {
+    interface Request {
+      auth?: AuthContext;
+      logMeta?: { action?: string };
+    }
+  }
+}
+
+const revokedTokens = new Set<string>();
+const loginFailures = new Map<string, { count: number; lockedUntil: number }>();
+
+const LOGIN_MAX_ATTEMPTS = Math.max(3, Number(process.env.LOGIN_MAX_ATTEMPTS) || 5);
+const LOGIN_LOCK_MINUTES = Math.max(1, Number(process.env.LOGIN_LOCK_MINUTES) || 10);
+
+function sendResponse<T>(
+  res: Response,
+  code: number,
+  msg: string,
+  data: T,
+  total?: number,
+): void {
+  const payload: { code: number; msg: string; data: T; total?: number } = {
+    code,
+    msg,
+    data,
+  };
+  if (typeof total === 'number') {
+    payload.total = total;
+  }
+  res.status(code).json(payload);
+}
+
+function getClientIp(req: Request): string {
+  const fwd = req.headers['x-forwarded-for'];
+  if (typeof fwd === 'string' && fwd.trim()) {
+    return fwd.split(',')[0].trim();
+  }
+  return req.socket.remoteAddress || '127.0.0.1';
+}
+
+function parsePagination(query: Request['query']): { page: number; pageSize: number } {
+  const page = Math.max(1, Number.parseInt(String(query.page ?? '1'), 10) || 1);
+  const rawSize = Number.parseInt(String(query.pageSize ?? '10'), 10) || 10;
+  const pageSize = Math.min(100, Math.max(1, rawSize));
+  return { page, pageSize };
+}
+
+function getUserAuthDetails(userId: number): Omit<AuthContext, 'tokenJti'> | null {
+  const db = getDb();
+  const user = db.users.find((u) => u.id === userId && !u.deletedAt);
+  if (!user) return null;
+
+  const roleIds = new Set(db.userRoles.filter((ur) => ur.userId === user.id).map((ur) => ur.roleId));
+  const roles = db.roles.filter((r) => roleIds.has(r.id) && !r.deletedAt && r.status === 1);
+  const roleCodes = roles.map((r) => r.roleCode);
+  const isSuperAdmin = roleCodes.includes('super_admin');
+
+  let permissions: string[] = [];
+  if (isSuperAdmin) {
+    permissions = db.menus
+      .filter((m) => m.status === 1 && m.permissionKey)
+      .map((m) => m.permissionKey);
+  } else {
+    const allowedMenuIds = new Set(
+      db.roleMenus.filter((rm) => roleIds.has(rm.roleId)).map((rm) => rm.menuId),
+    );
+    permissions = db.menus
+      .filter((m) => allowedMenuIds.has(m.id) && m.status === 1 && m.permissionKey)
+      .map((m) => m.permissionKey);
+  }
+
+  return {
+    user,
+    roles,
+    roleCodes,
+    isSuperAdmin,
+    permissions: Array.from(new Set(permissions)),
+  };
+}
+
+function serializeUser(user: UserRecord) {
+  const db = getDb();
+  const roleIds = db.userRoles.filter((ur) => ur.userId === user.id).map((ur) => ur.roleId);
+  const roles = db.roles
+    .filter((r) => roleIds.includes(r.id) && !r.deletedAt)
+    .map((r) => ({ id: r.id, roleName: r.roleName, roleCode: r.roleCode }));
+
+  return {
+    id: user.id,
+    username: user.username,
+    nickname: user.nickname,
+    phone: user.phone,
+    email: user.email,
+    gender: user.gender,
+    status: user.status,
+    remark: user.remark,
+    roleIds,
+    roles,
+    createdAt: user.createdAt,
+    updatedAt: user.updatedAt,
+  };
+}
+
+function inferActionName(method: string, pathStr: string): string {
+  if (pathStr.includes('/auth/login')) return '账号登录';
+  if (pathStr.includes('/auth/logout')) return '退出登录';
+  if (pathStr.includes('/auth/password')) return '修改本人密码';
+  if (pathStr.includes('/auth/profile')) return '更新个人资料';
+  if (pathStr.includes('/users/export')) return '导出用户 CSV';
+  if (pathStr.includes('/users') && pathStr.endsWith('/status')) return '切换用户状态';
+  if (pathStr.includes('/users') && pathStr.endsWith('/roles')) return '分配用户角色';
+  if (pathStr.includes('/users') && pathStr.endsWith('/password')) return '重置用户密码';
+  if (pathStr.includes('/roles') && pathStr.endsWith('/menus')) return '分配角色权限';
+  if (pathStr.startsWith('/api/v1/users')) {
+    return method === 'POST' ? '新增用户' : method === 'PUT' ? '编辑用户' : '删除用户';
+  }
+  if (pathStr.startsWith('/api/v1/roles')) {
+    return method === 'POST' ? '新增角色' : method === 'PUT' ? '编辑角色' : '删除角色';
+  }
+  if (pathStr.startsWith('/api/v1/menus')) {
+    return method === 'POST' ? '新增菜单' : method === 'PUT' ? '编辑菜单' : '删除菜单';
+  }
+  if (pathStr.startsWith('/api/v1/dicts') && pathStr.includes('/items')) {
+    return method === 'POST' ? '新增字典项' : method === 'PUT' ? '编辑字典项' : '删除字典项';
+  }
+  if (pathStr.startsWith('/api/v1/dicts')) {
+    return method === 'POST' ? '新增字典类型' : method === 'PUT' ? '编辑字典类型' : '删除字典类型';
+  }
+  return `${method} ${pathStr}`;
+}
+
+function appendOperationLog(
+  req: Request,
+  statusCode: number,
+  durationMs: number,
+  overrideUser?: { id: number; username: string; nickname: string },
+  overrideAction?: string,
+) {
+  const db = getDb();
+  const actor = overrideUser ?? (req.auth ? { id: req.auth.user.id, username: req.auth.user.username, nickname: req.auth.user.nickname } : null);
+  const fullPath = `${req.baseUrl}${req.path}`;
+  const rawParams =
+    req.method === 'GET' ? maskSensitive(req.query) : maskSensitive(req.body ?? {});
+
+  let paramsStr = '{}';
+  try {
+    paramsStr = JSON.stringify(rawParams);
+  } catch {
+    paramsStr = '{}';
+  }
+
+  db.seq.operationLogs += 1;
+  db.operationLogs.push({
+    id: db.seq.operationLogs,
+    userId: actor?.id ?? 0,
+    username: actor?.username ?? (typeof req.body?.username === 'string' ? req.body.username : 'anonymous'),
+    nickname: actor?.nickname ?? '未登录访客',
+    ip: getClientIp(req),
+    method: req.method,
+    path: fullPath,
+    action: overrideAction ?? req.logMeta?.action ?? inferActionName(req.method, fullPath),
+    params: paramsStr.slice(0, 1000),
+    statusCode,
+    durationMs: Math.max(1, Math.round(durationMs)),
+    userAgent: String(req.headers['user-agent'] ?? '').slice(0, 300),
+    createdAt: new Date().toISOString(),
+  });
+
+  // Cap memory/file size gently for long-running preview sessions
+  if (db.operationLogs.length > 2000) {
+    db.operationLogs = db.operationLogs.slice(-2000);
+  }
+  persistDb(db);
+}
+
+function operationLogMiddleware(req: Request, res: Response, next: NextFunction) {
+  const startedAt = Date.now();
+  res.on('finish', () => {
+    const fullPath = `${req.baseUrl}${req.path}`;
+    const shouldLog =
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ||
+      fullPath.endsWith('/users/export');
+    if (!shouldLog) return;
+    appendOperationLog(req, res.statusCode, Date.now() - startedAt);
+  });
+  next();
+}
+
+function requireAuth(req: Request, res: Response, next: NextFunction) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    sendResponse(res, 401, '未登录或登录状态已失效', null);
+    return;
+  }
+  const token = authHeader.slice(7).trim();
+  const payload = verifyJwt(token);
+  if (!payload || revokedTokens.has(payload.jti)) {
+    sendResponse(res, 401, '登录令牌无效或已过期，请重新登录', null);
+    return;
+  }
+
+  const details = getUserAuthDetails(payload.sub);
+  if (!details || details.user.status !== 1) {
+    sendResponse(res, 401, '账号不存在或已被禁用', null);
+    return;
+  }
+
+  req.auth = { ...details, tokenJti: payload.jti };
+  next();
+}
+
+function requirePermission(permissionKey: string) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!req.auth) {
+      sendResponse(res, 401, '未登录或登录状态已失效', null);
+      return;
+    }
+    if (req.auth.isSuperAdmin || req.auth.permissions.includes(permissionKey)) {
+      next();
+      return;
+    }
+    sendResponse(res, 403, `权限不足，缺少权限标识：${permissionKey}`, null);
+  };
+}
+
+function getFilteredUsers(query: Request['query']) {
+  const db = getDb();
+  const keyword = String(query.keyword ?? '').trim().toLowerCase();
+  const statusStr = String(query.status ?? '').trim();
+  const roleIdNum = query.roleId ? Number(query.roleId) : null;
+
+  return db.users
+    .filter((u) => !u.deletedAt)
+    .filter((u) => {
+      if (keyword) {
+        const hit =
+          u.username.toLowerCase().includes(keyword) ||
+          u.nickname.toLowerCase().includes(keyword) ||
+          u.email.toLowerCase().includes(keyword) ||
+          u.phone.toLowerCase().includes(keyword);
+        if (!hit) return false;
+      }
+      if (statusStr === '0' || statusStr === '1') {
+        if (u.status !== Number(statusStr)) return false;
+      }
+      if (roleIdNum && Number.isFinite(roleIdNum)) {
+        const hasRole = db.userRoles.some((ur) => ur.userId === u.id && ur.roleId === roleIdNum);
+        if (!hasRole) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => b.id - a.id);
+}
+
+// ---------- Validation Schemas ----------
+const loginSchema = z.object({
+  username: z.string().trim().min(1, '请输入用户名').max(50),
+  password: z.string().min(1, '请输入密码').max(100),
+});
+
+const passwordStrengthSchema = z
+  .string()
+  .min(6, '密码长度至少为 6 位')
+  .max(64, '密码长度不能超过 64 位');
+
+const createUserSchema = z.object({
+  username: z.string().trim().min(3, '用户名至少 3 个字符').max(32, '用户名最多 32 个字符').regex(/^[a-zA-Z0-9_.-]+$/, '用户名仅支持字母、数字、下划线、点或短横线'),
+  password: passwordStrengthSchema,
+  nickname: z.string().trim().min(1, '请输入昵称').max(40),
+  phone: z.string().trim().max(20).optional().default(''),
+  email: z.string().trim().email('邮箱格式不正确').or(z.literal('')).optional().default(''),
+  gender: z.enum(['0', '1', '2']).optional().default('0'),
+  status: z.union([z.literal(0), z.literal(1)]).optional().default(1),
+  remark: z.string().trim().max(200).optional().default(''),
+  roleIds: z.array(z.number().int().positive()).optional().default([]),
+});
+
+const updateUserSchema = z.object({
+  nickname: z.string().trim().min(1, '请输入昵称').max(40),
+  phone: z.string().trim().max(20).optional().default(''),
+  email: z.string().trim().email('邮箱格式不正确').or(z.literal('')).optional().default(''),
+  gender: z.enum(['0', '1', '2']).optional().default('0'),
+  status: z.union([z.literal(0), z.literal(1)]),
+  remark: z.string().trim().max(200).optional().default(''),
+});
+
+const roleSchema = z.object({
+  roleName: z.string().trim().min(1, '请输入角色名称').max(40),
+  roleCode: z.string().trim().min(2, '角色编码至少 2 个字符').max(40).regex(/^[a-zA-Z0-9_]+$/, '角色编码仅支持字母、数字和下划线'),
+  sort: z.number().int().min(0).max(9999).default(1),
+  status: z.union([z.literal(0), z.literal(1)]).default(1),
+  remark: z.string().trim().max(200).optional().default(''),
+});
+
+const menuSchema = z.object({
+  parentId: z.number().int().min(0).default(0),
+  name: z.string().trim().min(1, '请输入菜单名称').max(40),
+  type: z.enum(['directory', 'menu', 'button']),
+  path: z.string().trim().max(120).optional().default(''),
+  component: z.string().trim().max(120).optional().default(''),
+  icon: z.string().trim().max(40).optional().default(''),
+  permissionKey: z.string().trim().max(80).optional().default(''),
+  sort: z.number().int().min(0).max(9999).default(1),
+  hidden: z.boolean().optional().default(false),
+  keepAlive: z.boolean().optional().default(false),
+  status: z.union([z.literal(0), z.literal(1)]).default(1),
+});
+
+const dictTypeSchema = z.object({
+  dictCode: z.string().trim().min(2, '字典编码至少 2 个字符').max(60).regex(/^[a-zA-Z0-9_]+$/, '字典编码仅支持字母、数字和下划线'),
+  dictName: z.string().trim().min(1, '请输入字典名称').max(60),
+  status: z.union([z.literal(0), z.literal(1)]).default(1),
+  remark: z.string().trim().max(200).optional().default(''),
+});
+
+const dictItemSchema = z.object({
+  label: z.string().trim().min(1, '请输入字典标签').max(60),
+  value: z.string().trim().min(1, '请输入字典值').max(60),
+  sort: z.number().int().min(0).max(9999).default(1),
+  status: z.union([z.literal(0), z.literal(1)]).default(1),
+  tagStyle: z.enum(['default', 'success', 'warning', 'danger', 'info', 'muted']).optional().default('default'),
+});
+
+export function createApiRouter() {
+  const router = express.Router();
+  router.use(operationLogMiddleware);
+
+  // ==================== AUTH (Public & Authenticated) ====================
+  router.post('/auth/login', (req, res) => {
+    const parsed = loginSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+
+    const { username, password } = parsed.data;
+    const key = `${username.toLowerCase()}|${getClientIp(req)}`;
+    const lockInfo = loginFailures.get(key);
+    const now = Date.now();
+    if (lockInfo && lockInfo.lockedUntil > now) {
+      const waitMin = Math.ceil((lockInfo.lockedUntil - now) / 60000);
+      sendResponse(res, 429, `密码连续错误次数过多，请 ${waitMin} 分钟后再试`, null);
+      return;
+    }
+
+    const db = getDb();
+    const user = db.users.find((u) => u.username === username && !u.deletedAt);
+    if (!user || !verifyPassword(password, user.passwordHash)) {
+      const nextCount = (lockInfo?.count ?? 0) + 1;
+      if (nextCount >= LOGIN_MAX_ATTEMPTS) {
+        loginFailures.set(key, {
+          count: 0,
+          lockedUntil: now + LOGIN_LOCK_MINUTES * 60_000,
+        });
+        sendResponse(res, 429, `连续失败 ${LOGIN_MAX_ATTEMPTS} 次，账号已临时锁定 ${LOGIN_LOCK_MINUTES} 分钟`, null);
+      } else {
+        loginFailures.set(key, { count: nextCount, lockedUntil: 0 });
+        sendResponse(res, 401, `用户名或密码错误（剩余 ${LOGIN_MAX_ATTEMPTS - nextCount} 次机会）`, null);
+      }
+      return;
+    }
+
+    if (user.status !== 1) {
+      sendResponse(res, 403, '该账号已被禁用，请联系管理员', null);
+      return;
+    }
+
+    loginFailures.delete(key);
+    const { token, expiresIn } = signJwt(user.id, user.username);
+    req.logMeta = { action: '账号登录' };
+    // Attach minimal auth info so operation log records actual user
+    const details = getUserAuthDetails(user.id);
+    if (details) {
+      req.auth = { ...details, tokenJti: '' };
+    }
+
+    sendResponse(res, 200, '登录成功', {
+      token,
+      expiresIn,
+      user: serializeUser(user),
+    });
+  });
+
+  // Require JWT for all subsequent routes
+  router.use(requireAuth);
+
+  router.post('/auth/logout', (req, res) => {
+    if (req.auth?.tokenJti) {
+      revokedTokens.add(req.auth.tokenJti);
+    }
+    sendResponse(res, 200, '已退出登录', null);
+  });
+
+  router.get('/auth/profile', (req, res) => {
+    const db = getDb();
+    const auth = req.auth!;
+    const allowedMenuIds = new Set<number>();
+
+    if (auth.isSuperAdmin) {
+      for (const m of db.menus) {
+        if (m.status === 1 && m.type !== 'button') {
+          allowedMenuIds.add(m.id);
+        }
+      }
+    } else {
+      const roleIds = new Set(auth.roles.map((r) => r.id));
+      const directMenuIds = db.roleMenus
+        .filter((rm) => roleIds.has(rm.roleId))
+        .map((rm) => rm.menuId);
+      const menuById = new Map(db.menus.map((m) => [m.id, m]));
+      for (const id of directMenuIds) {
+        let cur = menuById.get(id);
+        while (cur) {
+          if (cur.status === 1 && cur.type !== 'button') {
+            allowedMenuIds.add(cur.id);
+          }
+          if (cur.parentId === 0) break;
+          cur = menuById.get(cur.parentId);
+        }
+      }
+    }
+
+    const visibleMenus = db.menus.filter((m) => allowedMenuIds.has(m.id));
+    const menuTree = buildMenuTree(visibleMenus, 0);
+
+    sendResponse(res, 200, 'success', {
+      user: serializeUser(auth.user),
+      roles: auth.roles.map((r) => ({ id: r.id, roleName: r.roleName, roleCode: r.roleCode })),
+      isSuperAdmin: auth.isSuperAdmin,
+      permissions: auth.permissions,
+      menus: menuTree,
+    });
+  });
+
+  router.put('/auth/profile', (req, res) => {
+    const schema = z.object({
+      nickname: z.string().trim().min(1, '请输入昵称').max(40),
+      phone: z.string().trim().max(20).optional().default(''),
+      email: z.string().trim().email('邮箱格式不正确').or(z.literal('')).optional().default(''),
+      gender: z.enum(['0', '1', '2']).optional().default('0'),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const db = getDb();
+    const user = db.users.find((u) => u.id === req.auth!.user.id && !u.deletedAt);
+    if (!user) {
+      sendResponse(res, 404, '用户不存在', null);
+      return;
+    }
+    user.nickname = parsed.data.nickname;
+    user.phone = parsed.data.phone;
+    user.email = parsed.data.email;
+    user.gender = parsed.data.gender;
+    user.updatedAt = new Date().toISOString();
+    persistDb(db);
+    sendResponse(res, 200, '个人资料已更新', serializeUser(user));
+  });
+
+  router.put('/auth/password', (req, res) => {
+    const schema = z.object({
+      oldPassword: z.string().min(1, '请输入旧密码'),
+      newPassword: passwordStrengthSchema,
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const db = getDb();
+    const user = db.users.find((u) => u.id === req.auth!.user.id && !u.deletedAt);
+    if (!user) {
+      sendResponse(res, 404, '用户不存在', null);
+      return;
+    }
+    if (!verifyPassword(parsed.data.oldPassword, user.passwordHash)) {
+      sendResponse(res, 400, '原密码校验失败', null);
+      return;
+    }
+    user.passwordHash = hashPassword(parsed.data.newPassword);
+    user.updatedAt = new Date().toISOString();
+    persistDb(db);
+    sendResponse(res, 200, '密码修改成功', null);
+  });
+
+  // ==================== DASHBOARD ====================
+  router.get('/dashboard/summary', (req, res) => {
+    const db = getDb();
+    const range = req.query.range === '30d' ? '30d' : '7d';
+    const daysCount = range === '30d' ? 30 : 7;
+
+    const activeUsersList = db.users.filter((u) => !u.deletedAt);
+    const totalUsers = activeUsersList.length;
+    const enabledUsers = activeUsersList.filter((u) => u.status === 1).length;
+    const activeRolesList = db.roles.filter((r) => !r.deletedAt);
+    const totalRoles = activeRolesList.length;
+
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const todayOperations = db.operationLogs.filter((l) => l.createdAt.slice(0, 10) === todayKey).length;
+
+    // Daily trend
+    const buckets = new Map<string, number>();
+    const labels: string[] = [];
+    for (let i = daysCount - 1; i >= 0; i -= 1) {
+      const d = new Date();
+      d.setUTCDate(d.getUTCDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      buckets.set(key, 0);
+      labels.push(key);
+    }
+    for (const log of db.operationLogs) {
+      const dayKey = log.createdAt.slice(0, 10);
+      if (buckets.has(dayKey)) {
+        buckets.set(dayKey, (buckets.get(dayKey) ?? 0) + 1);
+      }
+    }
+    const trend = labels.map((date) => ({
+      date,
+      label: date.slice(5), // MM-DD
+      count: buckets.get(date) ?? 0,
+    }));
+
+    // Role distribution
+    const userIdSet = new Set(activeUsersList.map((u) => u.id));
+    const roleDistribution = activeRolesList.map((r) => {
+      const count = db.userRoles.filter((ur) => ur.roleId === r.id && userIdSet.has(ur.userId)).length;
+      return {
+        roleId: r.id,
+        roleName: r.roleName,
+        roleCode: r.roleCode,
+        count,
+      };
+    });
+
+    const recentLogs = [...db.operationLogs]
+      .sort((a, b) => b.id - a.id)
+      .slice(0, 10);
+
+    sendResponse(res, 200, 'success', {
+      range,
+      stats: {
+        totalUsers,
+        enabledUsers,
+        totalRoles,
+        todayOperations,
+      },
+      trend,
+      roleDistribution,
+      recentLogs,
+    });
+  });
+
+  // ==================== DICT BATCH (For authenticated dropdowns) ====================
+  router.get('/dicts/batch', (req, res) => {
+    const db = getDb();
+    const codesParam = String(req.query.codes ?? '').trim();
+    const codes = codesParam
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const result: Record<string, typeof db.dictItems> = {};
+    for (const code of codes) {
+      result[code] = db.dictItems
+        .filter((item) => item.dictCode === code && item.status === 1)
+        .sort((a, b) => a.sort - b.sort || a.id - b.id);
+    }
+    sendResponse(res, 200, 'success', result);
+  });
+
+  // ==================== USERS ====================
+  router.get('/users/export', requirePermission('system:user:export'), (req, res) => {
+    const matched = getFilteredUsers(req.query);
+    const header = ['用户名', '昵称', '角色', '邮箱', '手机号', '状态', '创建时间'];
+    const lines = [header.map(sanitizeCsvCell).join(',')];
+
+    for (const u of matched) {
+      const serialized = serializeUser(u);
+      const roleText = serialized.roles.map((r) => r.roleName).join(' / ') || '-';
+      const statusText = serialized.status === 1 ? '启用' : '禁用';
+      lines.push(
+        [
+          serialized.username,
+          serialized.nickname,
+          roleText,
+          serialized.email,
+          serialized.phone,
+          statusText,
+          serialized.createdAt,
+        ]
+          .map(sanitizeCsvCell)
+          .join(','),
+      );
+    }
+
+    const csv = `\uFEFF${lines.join('\r\n')}`;
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="users-export.csv"');
+    res.status(200).send(csv);
+  });
+
+  router.get('/users', requirePermission('system:user:list'), (req, res) => {
+    const { page, pageSize } = parsePagination(req.query);
+    const matched = getFilteredUsers(req.query);
+    const start = (page - 1) * pageSize;
+    const paged = matched.slice(start, start + pageSize).map(serializeUser);
+    sendResponse(res, 200, 'success', paged, matched.length);
+  });
+
+  router.post('/users', requirePermission('system:user:create'), (req, res) => {
+    const parsed = createUserSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const db = getDb();
+    const exists = db.users.some((u) => u.username === parsed.data.username && !u.deletedAt);
+    if (exists) {
+      sendResponse(res, 409, '用户名已存在', null);
+      return;
+    }
+
+    // Prevent non-super_admin from assigning super_admin role
+    const superRole = db.roles.find((r) => r.roleCode === 'super_admin');
+    if (
+      !req.auth!.isSuperAdmin &&
+      superRole &&
+      parsed.data.roleIds.includes(superRole.id)
+    ) {
+      sendResponse(res, 403, '仅超级管理员可授予超级管理员角色', null);
+      return;
+    }
+
+    const now = new Date().toISOString();
+    db.seq.users += 1;
+    const newUser: UserRecord = {
+      id: db.seq.users,
+      username: parsed.data.username,
+      passwordHash: hashPassword(parsed.data.password),
+      nickname: parsed.data.nickname,
+      phone: parsed.data.phone,
+      email: parsed.data.email,
+      gender: parsed.data.gender,
+      status: parsed.data.status,
+      remark: parsed.data.remark,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    };
+    db.users.push(newUser);
+
+    const validRoleIds = Array.from(new Set(parsed.data.roleIds)).filter((rid) =>
+      db.roles.some((r) => r.id === rid && !r.deletedAt),
+    );
+    for (const rid of validRoleIds) {
+      db.userRoles.push({ userId: newUser.id, roleId: rid });
+    }
+    persistDb(db);
+    sendResponse(res, 200, '用户创建成功', serializeUser(newUser));
+  });
+
+  router.put('/users/:id', requirePermission('system:user:update'), (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = updateUserSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const db = getDb();
+    const user = db.users.find((u) => u.id === id && !u.deletedAt);
+    if (!user) {
+      sendResponse(res, 404, '用户不存在', null);
+      return;
+    }
+    const targetDetails = getUserAuthDetails(user.id);
+    if (targetDetails?.isSuperAdmin && !req.auth!.isSuperAdmin) {
+      sendResponse(res, 403, '超级管理员账号仅超管可操作', null);
+      return;
+    }
+    user.nickname = parsed.data.nickname;
+    user.phone = parsed.data.phone;
+    user.email = parsed.data.email;
+    user.gender = parsed.data.gender;
+    user.status = parsed.data.status;
+    user.remark = parsed.data.remark;
+    user.updatedAt = new Date().toISOString();
+    persistDb(db);
+    sendResponse(res, 200, '用户信息已更新', serializeUser(user));
+  });
+
+  router.delete('/users/:id', requirePermission('system:user:delete'), (req, res) => {
+    const id = Number(req.params.id);
+    if (id === req.auth!.user.id) {
+      sendResponse(res, 400, '不可删除当前登录账号', null);
+      return;
+    }
+    const db = getDb();
+    const user = db.users.find((u) => u.id === id && !u.deletedAt);
+    if (!user) {
+      sendResponse(res, 404, '用户不存在', null);
+      return;
+    }
+    const targetDetails = getUserAuthDetails(user.id);
+    if (targetDetails?.isSuperAdmin) {
+      sendResponse(res, 403, '不可删除超级管理员账号', null);
+      return;
+    }
+    user.deletedAt = new Date().toISOString();
+    user.updatedAt = user.deletedAt;
+    persistDb(db);
+    sendResponse(res, 200, '用户已删除', null);
+  });
+
+  router.patch('/users/:id/status', requirePermission('system:user:status'), (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = z.object({ status: z.union([z.literal(0), z.literal(1)]) }).safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, '状态参数不合法', null);
+      return;
+    }
+    if (id === req.auth!.user.id && parsed.data.status === 0) {
+      sendResponse(res, 400, '不可禁用当前登录账号', null);
+      return;
+    }
+    const db = getDb();
+    const user = db.users.find((u) => u.id === id && !u.deletedAt);
+    if (!user) {
+      sendResponse(res, 404, '用户不存在', null);
+      return;
+    }
+    const targetDetails = getUserAuthDetails(user.id);
+    if (targetDetails?.isSuperAdmin && !req.auth!.isSuperAdmin) {
+      sendResponse(res, 403, '超级管理员账号仅超管可操作', null);
+      return;
+    }
+    user.status = parsed.data.status;
+    user.updatedAt = new Date().toISOString();
+    persistDb(db);
+    sendResponse(res, 200, user.status === 1 ? '已启用账号' : '已禁用账号', serializeUser(user));
+  });
+
+  router.put('/users/:id/roles', requirePermission('system:user:assign_role'), (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = z.object({ roleIds: z.array(z.number().int().positive()) }).safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, '角色 ID 列表格式错误', null);
+      return;
+    }
+    const db = getDb();
+    const user = db.users.find((u) => u.id === id && !u.deletedAt);
+    if (!user) {
+      sendResponse(res, 404, '用户不存在', null);
+      return;
+    }
+    const targetDetails = getUserAuthDetails(user.id);
+    if (targetDetails?.isSuperAdmin && !req.auth!.isSuperAdmin) {
+      sendResponse(res, 403, '超级管理员账号仅超管可操作', null);
+      return;
+    }
+    const superRole = db.roles.find((r) => r.roleCode === 'super_admin');
+    if (superRole && !req.auth!.isSuperAdmin && parsed.data.roleIds.includes(superRole.id)) {
+      sendResponse(res, 403, '仅超级管理员可授予超级管理员角色', null);
+      return;
+    }
+    db.userRoles = db.userRoles.filter((ur) => ur.userId !== user.id);
+    const validIds = Array.from(new Set(parsed.data.roleIds)).filter((rid) =>
+      db.roles.some((r) => r.id === rid && !r.deletedAt),
+    );
+    for (const rid of validIds) {
+      db.userRoles.push({ userId: user.id, roleId: rid });
+    }
+    user.updatedAt = new Date().toISOString();
+    persistDb(db);
+    sendResponse(res, 200, '角色分配已保存', serializeUser(user));
+  });
+
+  router.put('/users/:id/password', requirePermission('system:user:reset_password'), (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = z.object({ password: passwordStrengthSchema }).safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '密码格式不正确', null);
+      return;
+    }
+    const db = getDb();
+    const user = db.users.find((u) => u.id === id && !u.deletedAt);
+    if (!user) {
+      sendResponse(res, 404, '用户不存在', null);
+      return;
+    }
+    const targetDetails = getUserAuthDetails(user.id);
+    if (targetDetails?.isSuperAdmin && !req.auth!.isSuperAdmin) {
+      sendResponse(res, 403, '超级管理员账号仅超管可操作', null);
+      return;
+    }
+    user.passwordHash = hashPassword(parsed.data.password);
+    user.updatedAt = new Date().toISOString();
+    persistDb(db);
+    sendResponse(res, 200, '密码已重置', null);
+  });
+
+  // ==================== ROLES ====================
+  router.get('/roles/options', (req, res) => {
+    // Allow user management modal/filters to load role dropdown options
+    if (
+      !req.auth!.isSuperAdmin &&
+      !req.auth!.permissions.includes('system:user:list') &&
+      !req.auth!.permissions.includes('system:role:list')
+    ) {
+      sendResponse(res, 403, '权限不足', null);
+      return;
+    }
+    const db = getDb();
+    const options = db.roles
+      .filter((r) => !r.deletedAt)
+      .sort((a, b) => a.sort - b.sort || a.id - b.id)
+      .map((r) => ({ id: r.id, roleName: r.roleName, roleCode: r.roleCode, status: r.status }));
+    sendResponse(res, 200, 'success', options);
+  });
+
+  router.get('/roles', requirePermission('system:role:list'), (req, res) => {
+    const db = getDb();
+    const { page, pageSize } = parsePagination(req.query);
+    const keyword = String(req.query.keyword ?? '').trim().toLowerCase();
+
+    const activeUserIds = new Set(db.users.filter((u) => !u.deletedAt).map((u) => u.id));
+    const filtered = db.roles
+      .filter((r) => !r.deletedAt)
+      .filter((r) => {
+        if (!keyword) return true;
+        return r.roleName.toLowerCase().includes(keyword) || r.roleCode.toLowerCase().includes(keyword);
+      })
+      .sort((a, b) => a.sort - b.sort || a.id - b.id);
+
+    const start = (page - 1) * pageSize;
+    const paged = filtered.slice(start, start + pageSize).map((r) => ({
+      ...r,
+      userCount: db.userRoles.filter((ur) => ur.roleId === r.id && activeUserIds.has(ur.userId)).length,
+      menuCount:
+        r.roleCode === 'super_admin'
+          ? db.menus.length
+          : db.roleMenus.filter((rm) => rm.roleId === r.id).length,
+    }));
+
+    sendResponse(res, 200, 'success', paged, filtered.length);
+  });
+
+  router.post('/roles', requirePermission('system:role:create'), (req, res) => {
+    const parsed = roleSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const db = getDb();
+    if (db.roles.some((r) => r.roleCode === parsed.data.roleCode && !r.deletedAt)) {
+      sendResponse(res, 409, '角色编码已存在', null);
+      return;
+    }
+    const now = new Date().toISOString();
+    db.seq.roles += 1;
+    const role: RoleRecord = {
+      id: db.seq.roles,
+      ...parsed.data,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    };
+    db.roles.push(role);
+    persistDb(db);
+    sendResponse(res, 200, '角色创建成功', role);
+  });
+
+  router.put('/roles/:id', requirePermission('system:role:update'), (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = roleSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const db = getDb();
+    const role = db.roles.find((r) => r.id === id && !r.deletedAt);
+    if (!role) {
+      sendResponse(res, 404, '角色不存在', null);
+      return;
+    }
+    if (role.roleCode === 'super_admin') {
+      sendResponse(res, 403, '超级管理员角色不可修改', null);
+      return;
+    }
+    if (db.roles.some((r) => r.id !== id && r.roleCode === parsed.data.roleCode && !r.deletedAt)) {
+      sendResponse(res, 409, '角色编码已存在', null);
+      return;
+    }
+    Object.assign(role, parsed.data, { updatedAt: new Date().toISOString() });
+    persistDb(db);
+    sendResponse(res, 200, '角色已更新', role);
+  });
+
+  router.delete('/roles/:id', requirePermission('system:role:delete'), (req, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const role = db.roles.find((r) => r.id === id && !r.deletedAt);
+    if (!role) {
+      sendResponse(res, 404, '角色不存在', null);
+      return;
+    }
+    if (role.roleCode === 'super_admin') {
+      sendResponse(res, 403, '超级管理员角色不可删除', null);
+      return;
+    }
+    const activeUserIds = new Set(db.users.filter((u) => !u.deletedAt).map((u) => u.id));
+    const boundCount = db.userRoles.filter((ur) => ur.roleId === id && activeUserIds.has(ur.userId)).length;
+    if (boundCount > 0) {
+      sendResponse(res, 409, `该角色仍关联 ${boundCount} 名用户，请先解绑后再删除`, null);
+      return;
+    }
+    role.deletedAt = new Date().toISOString();
+    role.updatedAt = role.deletedAt;
+    db.roleMenus = db.roleMenus.filter((rm) => rm.roleId !== id);
+    persistDb(db);
+    sendResponse(res, 200, '角色已删除', null);
+  });
+
+  router.get('/roles/:id/menus', requirePermission('system:role:list'), (req, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const role = db.roles.find((r) => r.id === id && !r.deletedAt);
+    if (!role) {
+      sendResponse(res, 404, '角色不存在', null);
+      return;
+    }
+    const menuIds =
+      role.roleCode === 'super_admin'
+        ? db.menus.map((m) => m.id)
+        : db.roleMenus.filter((rm) => rm.roleId === id).map((rm) => rm.menuId);
+    sendResponse(res, 200, 'success', {
+      roleId: role.id,
+      roleCode: role.roleCode,
+      menuIds,
+      tree: buildMenuTree(db.menus, 0),
+    });
+  });
+
+  router.put('/roles/:id/menus', requirePermission('system:role:assign_menu'), (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = z.object({ menuIds: z.array(z.number().int().positive()) }).safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, '菜单 ID 列表格式错误', null);
+      return;
+    }
+    const db = getDb();
+    const role = db.roles.find((r) => r.id === id && !r.deletedAt);
+    if (!role) {
+      sendResponse(res, 404, '角色不存在', null);
+      return;
+    }
+    if (role.roleCode === 'super_admin') {
+      sendResponse(res, 403, '超级管理员角色拥有全部权限，不可修改', null);
+      return;
+    }
+    const validIds = Array.from(new Set(parsed.data.menuIds)).filter((mid) =>
+      db.menus.some((m) => m.id === mid),
+    );
+    db.roleMenus = db.roleMenus.filter((rm) => rm.roleId !== id);
+    for (const mid of validIds) {
+      db.roleMenus.push({ roleId: id, menuId: mid });
+    }
+    role.updatedAt = new Date().toISOString();
+    persistDb(db);
+    sendResponse(res, 200, '角色菜单权限已保存', { roleId: id, menuIds: validIds });
+  });
+
+  // ==================== MENUS ====================
+  router.get('/menus', requirePermission('system:menu:list'), (req, res) => {
+    const db = getDb();
+    sendResponse(res, 200, 'success', buildMenuTree(db.menus, 0));
+  });
+
+  router.post('/menus', requirePermission('system:menu:create'), (req, res) => {
+    const parsed = menuSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const db = getDb();
+    if (parsed.data.parentId !== 0 && !db.menus.some((m) => m.id === parsed.data.parentId)) {
+      sendResponse(res, 400, '父级菜单不存在', null);
+      return;
+    }
+    if (
+      parsed.data.permissionKey &&
+      db.menus.some((m) => m.permissionKey === parsed.data.permissionKey)
+    ) {
+      sendResponse(res, 409, '权限标识已存在', null);
+      return;
+    }
+    const now = new Date().toISOString();
+    db.seq.menus += 1;
+    const menu = {
+      id: db.seq.menus,
+      ...parsed.data,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.menus.push(menu);
+    // Keep super_admin aligned
+    const superRole = db.roles.find((r) => r.roleCode === 'super_admin');
+    if (superRole) {
+      db.roleMenus.push({ roleId: superRole.id, menuId: menu.id });
+    }
+    persistDb(db);
+    sendResponse(res, 200, '菜单创建成功', menu);
+  });
+
+  router.put('/menus/:id', requirePermission('system:menu:update'), (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = menuSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const db = getDb();
+    const menu = db.menus.find((m) => m.id === id);
+    if (!menu) {
+      sendResponse(res, 404, '菜单不存在', null);
+      return;
+    }
+    const descendants = collectDescendantIds(db.menus, id);
+    if (descendants.has(parsed.data.parentId)) {
+      sendResponse(res, 400, '父级菜单不能设置为自身或其子节点', null);
+      return;
+    }
+    if (
+      parsed.data.permissionKey &&
+      db.menus.some((m) => m.id !== id && m.permissionKey === parsed.data.permissionKey)
+    ) {
+      sendResponse(res, 409, '权限标识已存在', null);
+      return;
+    }
+    Object.assign(menu, parsed.data, { updatedAt: new Date().toISOString() });
+    persistDb(db);
+    sendResponse(res, 200, '菜单已更新', menu);
+  });
+
+  router.delete('/menus/:id', requirePermission('system:menu:delete'), (req, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const idx = db.menus.findIndex((m) => m.id === id);
+    if (idx === -1) {
+      sendResponse(res, 404, '菜单不存在', null);
+      return;
+    }
+    if (db.menus.some((m) => m.parentId === id)) {
+      sendResponse(res, 409, '存在子节点，禁止直接删除', null);
+      return;
+    }
+    db.menus.splice(idx, 1);
+    db.roleMenus = db.roleMenus.filter((rm) => rm.menuId !== id);
+    persistDb(db);
+    sendResponse(res, 200, '菜单已删除', null);
+  });
+
+  // ==================== DICTIONARIES ====================
+  router.get('/dicts', requirePermission('system:dict:list'), (req, res) => {
+    const db = getDb();
+    const keyword = String(req.query.keyword ?? '').trim().toLowerCase();
+    const list = db.dictTypes
+      .filter((d) => {
+        if (!keyword) return true;
+        return d.dictCode.toLowerCase().includes(keyword) || d.dictName.toLowerCase().includes(keyword);
+      })
+      .map((d) => ({
+        ...d,
+        itemCount: db.dictItems.filter((item) => item.dictCode === d.dictCode).length,
+      }))
+      .sort((a, b) => a.id - b.id);
+    sendResponse(res, 200, 'success', list, list.length);
+  });
+
+  router.post('/dicts', requirePermission('system:dict:create'), (req, res) => {
+    const parsed = dictTypeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const db = getDb();
+    if (db.dictTypes.some((d) => d.dictCode === parsed.data.dictCode)) {
+      sendResponse(res, 409, '字典编码已存在', null);
+      return;
+    }
+    const now = new Date().toISOString();
+    db.seq.dictTypes += 1;
+    const created = {
+      id: db.seq.dictTypes,
+      ...parsed.data,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.dictTypes.push(created);
+    persistDb(db);
+    sendResponse(res, 200, '字典类型创建成功', created);
+  });
+
+  router.put('/dicts/:id', requirePermission('system:dict:update'), (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = dictTypeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const db = getDb();
+    const target = db.dictTypes.find((d) => d.id === id);
+    if (!target) {
+      sendResponse(res, 404, '字典类型不存在', null);
+      return;
+    }
+    if (db.dictTypes.some((d) => d.id !== id && d.dictCode === parsed.data.dictCode)) {
+      sendResponse(res, 409, '字典编码已存在', null);
+      return;
+    }
+    const oldCode = target.dictCode;
+    Object.assign(target, parsed.data, { updatedAt: new Date().toISOString() });
+    if (oldCode !== parsed.data.dictCode) {
+      for (const item of db.dictItems) {
+        if (item.dictCode === oldCode) {
+          item.dictCode = parsed.data.dictCode;
+        }
+      }
+    }
+    persistDb(db);
+    sendResponse(res, 200, '字典类型已更新', target);
+  });
+
+  router.delete('/dicts/:id', requirePermission('system:dict:delete'), (req, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const idx = db.dictTypes.findIndex((d) => d.id === id);
+    if (idx === -1) {
+      sendResponse(res, 404, '字典类型不存在', null);
+      return;
+    }
+    const code = db.dictTypes[idx].dictCode;
+    db.dictTypes.splice(idx, 1);
+    db.dictItems = db.dictItems.filter((item) => item.dictCode !== code);
+    persistDb(db);
+    sendResponse(res, 200, '字典类型已删除', null);
+  });
+
+  router.get('/dicts/:code/items', requirePermission('system:dict:list'), (req, res) => {
+    const db = getDb();
+    const code = req.params.code;
+    const items = db.dictItems
+      .filter((item) => item.dictCode === code)
+      .sort((a, b) => a.sort - b.sort || a.id - b.id);
+    sendResponse(res, 200, 'success', items, items.length);
+  });
+
+  router.post('/dicts/:code/items', requirePermission('system:dict:create'), (req, res) => {
+    const code = req.params.code;
+    const parsed = dictItemSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const db = getDb();
+    if (!db.dictTypes.some((d) => d.dictCode === code)) {
+      sendResponse(res, 404, '所属字典类型不存在', null);
+      return;
+    }
+    const now = new Date().toISOString();
+    db.seq.dictItems += 1;
+    const created = {
+      id: db.seq.dictItems,
+      dictCode: code,
+      ...parsed.data,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.dictItems.push(created);
+    persistDb(db);
+    sendResponse(res, 200, '字典项创建成功', created);
+  });
+
+  router.put('/dicts/:code/items/:id', requirePermission('system:dict:update'), (req, res) => {
+    const code = req.params.code;
+    const id = Number(req.params.id);
+    const parsed = dictItemSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const db = getDb();
+    const item = db.dictItems.find((it) => it.id === id && it.dictCode === code);
+    if (!item) {
+      sendResponse(res, 404, '字典项不存在', null);
+      return;
+    }
+    Object.assign(item, parsed.data, { updatedAt: new Date().toISOString() });
+    persistDb(db);
+    sendResponse(res, 200, '字典项已更新', item);
+  });
+
+  router.delete('/dicts/:code/items/:id', requirePermission('system:dict:delete'), (req, res) => {
+    const code = req.params.code;
+    const id = Number(req.params.id);
+    const db = getDb();
+    const idx = db.dictItems.findIndex((it) => it.id === id && it.dictCode === code);
+    if (idx === -1) {
+      sendResponse(res, 404, '字典项不存在', null);
+      return;
+    }
+    db.dictItems.splice(idx, 1);
+    persistDb(db);
+    sendResponse(res, 200, '字典项已删除', null);
+  });
+
+  // ==================== OPERATION LOGS (Read-only!) ====================
+  router.get('/logs', requirePermission('system:log:list'), (req, res) => {
+    const db = getDb();
+    const { page, pageSize } = parsePagination(req.query);
+    const username = String(req.query.username ?? '').trim().toLowerCase();
+    const pathFilter = String(req.query.path ?? '').trim().toLowerCase();
+    const methodFilter = String(req.query.method ?? '').trim().toUpperCase();
+    const statusFilter = String(req.query.statusCode ?? '').trim();
+    const startDate = String(req.query.startDate ?? '').trim();
+    const endDate = String(req.query.endDate ?? '').trim();
+
+    const filtered = db.operationLogs
+      .filter((log) => {
+        if (
+          username &&
+          !log.username.toLowerCase().includes(username) &&
+          !log.nickname.toLowerCase().includes(username)
+        ) {
+          return false;
+        }
+        if (pathFilter && !log.path.toLowerCase().includes(pathFilter) && !log.action.toLowerCase().includes(pathFilter)) {
+          return false;
+        }
+        if (methodFilter && log.method !== methodFilter) {
+          return false;
+        }
+        if (statusFilter && String(log.statusCode) !== statusFilter) {
+          return false;
+        }
+        if (startDate && log.createdAt.slice(0, 10) < startDate) {
+          return false;
+        }
+        if (endDate && log.createdAt.slice(0, 10) > endDate) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.id - a.id);
+
+    const start = (page - 1) * pageSize;
+    const paged = filtered.slice(start, start + pageSize);
+    sendResponse(res, 200, 'success', paged, filtered.length);
+  });
+
+  // API 404 fallback
+  router.use((_req, res) => {
+    sendResponse(res, 404, '接口不存在', null);
+  });
+
+  return router;
+}

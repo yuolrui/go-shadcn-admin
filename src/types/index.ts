@@ -1,0 +1,130 @@
+export interface ApiResponse<T> {
+  code: number;
+  msg: string;
+  data: T;
+  total?: number;
+}
+
+export interface RoleSummary {
+  id: number;
+  roleName: string;
+  roleCode: string;
+  status?: number;
+}
+
+export interface UserDTO {
+  id: number;
+  username: string;
+  nickname: string;
+  phone: string;
+  email: string;
+  gender: string;
+  status: number;
+  remark: string;
+  roleIds: number[];
+  roles: RoleSummary[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RoleDTO {
+  id: number;
+  roleName: string;
+  roleCode: string;
+  sort: number;
+  status: number;
+  remark: string;
+  userCount?: number;
+  menuCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type MenuNodeType = 'directory' | 'menu' | 'button';
+
+export interface MenuDTO {
+  id: number;
+  parentId: number;
+  name: string;
+  type: MenuNodeType;
+  path: string;
+  component: string;
+  icon: string;
+  permissionKey: string;
+  sort: number;
+  hidden: boolean;
+  keepAlive: boolean;
+  status: number;
+  createdAt: string;
+  updatedAt: string;
+  children: MenuDTO[];
+}
+
+export interface DictTypeDTO {
+  id: number;
+  dictCode: string;
+  dictName: string;
+  status: number;
+  remark: string;
+  itemCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DictItemDTO {
+  id: number;
+  dictCode: string;
+  label: string;
+  value: string;
+  sort: number;
+  status: number;
+  tagStyle: 'default' | 'success' | 'warning' | 'danger' | 'info' | 'muted' | string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OperationLogDTO {
+  id: number;
+  userId: number;
+  username: string;
+  nickname: string;
+  ip: string;
+  method: string;
+  path: string;
+  action: string;
+  params: string;
+  statusCode: number;
+  durationMs: number;
+  userAgent: string;
+  createdAt: string;
+}
+
+export interface AuthProfileDTO {
+  user: UserDTO;
+  roles: RoleSummary[];
+  isSuperAdmin: boolean;
+  permissions: string[];
+  menus: MenuDTO[];
+}
+
+export interface DashboardSummaryDTO {
+  range: '7d' | '30d';
+  stats: {
+    totalUsers: number;
+    enabledUsers: number;
+    totalRoles: number;
+    todayOperations: number;
+  };
+  trend: Array<{
+    date: string;
+    label: string;
+    count: number;
+  }>;
+  roleDistribution: Array<{
+    roleId: number;
+    roleName: string;
+    roleCode: string;
+    count: number;
+  }>;
+  recentLogs: OperationLogDTO[];
+}

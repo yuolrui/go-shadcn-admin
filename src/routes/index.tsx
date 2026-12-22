@@ -1,0 +1,82 @@
+import { Navigate, Route, Routes } from 'react-router-dom';
+import { BlankLayout } from '@/src/layouts/blank-layout';
+import { DefaultLayout } from '@/src/layouts/default-layout';
+import { DashboardPage } from '@/src/pages/dashboard';
+import { DictPage } from '@/src/pages/dict';
+import { ForbiddenPage } from '@/src/pages/error/forbidden';
+import { NotFoundPage } from '@/src/pages/error/not-found';
+import { LogPage } from '@/src/pages/log';
+import { LoginPage } from '@/src/pages/login';
+import { MenuPage } from '@/src/pages/menu';
+import { ProfilePage } from '@/src/pages/profile';
+import { RolePage } from '@/src/pages/role';
+import { UserPage } from '@/src/pages/user';
+import { RequireAuth, RequirePermission } from './guard';
+
+export function AppRoutes() {
+  return (
+    <Routes>
+      {/* Public blank layout */}
+      <Route element={<BlankLayout />}>
+        <Route path="/login" element={<LoginPage />} />
+      </Route>
+
+      {/* Protected admin layout */}
+      <Route
+        element={
+          <RequireAuth>
+            <DefaultLayout />
+          </RequireAuth>
+        }
+      >
+        <Route index element={<Navigate to="/dashboard" replace />} />
+        <Route path="/dashboard" element={<DashboardPage />} />
+
+        <Route
+          path="/system/users"
+          element={
+            <RequirePermission permission="system:user:list">
+              <UserPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/system/roles"
+          element={
+            <RequirePermission permission="system:role:list">
+              <RolePage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/system/menus"
+          element={
+            <RequirePermission permission="system:menu:list">
+              <MenuPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/system/dicts"
+          element={
+            <RequirePermission permission="system:dict:list">
+              <DictPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/system/logs"
+          element={
+            <RequirePermission permission="system:log:list">
+              <LogPage />
+            </RequirePermission>
+          }
+        />
+
+        <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/403" element={<ForbiddenPage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+    </Routes>
+  );
+}

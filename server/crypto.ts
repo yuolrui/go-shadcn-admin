@@ -1,0 +1,148 @@
+import crypto from 'node:crypto';
+
+const JWT_SECRET_RAW =
+  process.env.JWT_SECRET && process.env.JWT_SECRET.trim().length >= 16
+    ? process.env.JWT_SECRET.trim()
+    : crypto.randomBytes(32).toString('hex');
+
+export const JWT_EXPIRE_HOURS = Math.max(1, Number(process.env.JWT_EXPIRE_HOURS) || 8);
+
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+export function verifyPassword(password: string, storedHash: string): boolean {
+  const parts = storedHash.split('$');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') {
+    return false;
+  }
+  const [, salt, originalHex] = parts;
+  const derived = crypto.scryptSync(password, salt, 64);
+  const original = Buffer.from(originalHex, 'hex');
+  if (derived.length !== original.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(derived, original);
+}
+
+export interface JwtPayload {
+  sub: number;
+  username: string;
+  iat: number;
+  exp: number;
+  jti: string;
+}
+
+function base64UrlEncode(input: string | Buffer): string {
+  return Buffer.from(input)
+    .toString('base64')
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replace(/=+$/, '');
+}
+
+function base64UrlDecode(input: string): string {
+  const normalized = input.replaceAll('-', '+').replaceAll('_', '/');
+  const pad = normalized.length % 4;
+  const padded = pad ? normalized + '='.repeat(4 - pad) : normalized;
+  return Buffer.from(padded, 'base64').toString('utf8');
+}
+
+export function signJwt(userId: number, username: string): { token: string; expiresIn: number; jti: string } {
+  const now = Math.floor(Date.now() / 1000);
+  const expiresIn = JWT_EXPIRE_HOURS * 3600;
+  const jti = crypto.randomUUID();
+
+  const header = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const payload = base64UrlEncode(
+    JSON.stringify({
+      sub: userId,
+      username,
+      iat: now,
+      exp: now + expiresIn,
+      jti,
+    } satisfies JwtPayload),
+  );
+  const signingInput = `${header}.${payload}`;
+  const signature = crypto
+    .createHmac('sha256', JWT_SECRET_RAW)
+    .update(signingInput)
+    .digest();
+
+  return {
+    token: `${signingInput}.${base64UrlEncode(signature)}`,
+    expiresIn,
+    jti,
+  };
+}
+
+export function verifyJwt(token: string): JwtPayload | null {
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [header, payload, signature] = parts;
+  const signingInput = `${header}.${payload}`;
+  const expectedSig = crypto
+    .createHmac('sha256', JWT_SECRET_RAW)
+    .update(signingInput)
+    .digest();
+
+  let actualSig: Buffer;
+  try {
+    actualSig = Buffer.from(signature.replaceAll('-', '+').replaceAll('_', '/'), 'base64');
+  } catch {
+    return null;
+  }
+  if (expectedSig.length !== actualSig.length) return null;
+  if (!crypto.timingSafeEqual(expectedSig, actualSig)) return null;
+
+  try {
+    const parsed = JSON.parse(base64UrlDecode(payload)) as JwtPayload;
+    const now = Math.floor(Date.now() / 1000);
+    if (typeof parsed.sub !== 'number' || typeof parsed.exp !== 'number' || parsed.exp <= now) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+const SENSITIVE_KEYS = new Set([
+  'password',
+  'oldpassword',
+  'newpassword',
+  'confirmpassword',
+  'token',
+  'accesstoken',
+  'refreshtoken',
+  'authorization',
+  'secret',
+  'jwtsecret',
+]);
+
+export function maskSensitive(value: unknown): unknown {
+  if (value === null || value === undefined) return value;
+  if (Array.isArray(value)) {
+    return value.map((item) => maskSensitive(item));
+  }
+  if (typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+      if (SENSITIVE_KEYS.has(key.toLowerCase())) {
+        out[key] = '***';
+      } else {
+        out[key] = maskSensitive(val);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
+export function sanitizeCsvCell(value: unknown): string {
+  const str = String(value ?? '');
+  const neutralized = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${neutralized.replaceAll('"', '""')}"`;
+}

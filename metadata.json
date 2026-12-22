@@ -1,0 +1,6 @@
+{
+  "name": "go-shadcn-admin",
+  "description": "企业级通用后台管理系统，基于 RBAC 权限模型、动态菜单路由、数据大盘、用户/角色/菜单/字典/操作日志管理及 Docker Compose 容器化交付。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

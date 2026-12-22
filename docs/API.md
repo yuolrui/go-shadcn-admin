@@ -1,0 +1,44 @@
+# go-shadcn-admin 接口文档
+
+统一前缀：`/api/v1`  
+认证方式：HTTP Header `Authorization: Bearer <token>`（登录接口除外）  
+时间格式：RFC3339 (UTC)
+
+## 统一响应结构
+
+```json
+{
+  "code": 200,
+  "msg": "success",
+  "data": {},
+  "total": 0
+}
+```
+
+## 接口清单
+
+| 模块 | 方法 | 路径 | 权限标识 | 说明 |
+| --- | --- | --- | --- | --- |
+| 健康检查 | GET | `/healthz` | 公开 | 服务健康检查 |
+| 认证 | POST | `/api/v1/auth/login` | 公开 | 登录并返回 JWT（含 5 次失败锁定 10 分钟） |
+| 认证 | GET | `/api/v1/auth/profile` | 登录 | 获取用户信息、权限标识集合、动态菜单树 |
+| 认证 | PUT | `/api/v1/auth/profile` | 登录 | 更新本人昵称、手机号、邮箱、性别 |
+| 认证 | POST | `/api/v1/auth/logout` | 登录 | 退出登录并吊销当前令牌 |
+| 认证 | PUT | `/api/v1/auth/password` | 登录 | 校验原密码后修改本人密码 |
+| 大盘 | GET | `/api/v1/dashboard/summary?range=7d\|30d` | 登录 | 统计卡片、趋势折线、角色饼图、最近 10 条日志 |
+| 字典读取 | GET | `/api/v1/dicts/batch?codes=a,b` | 登录 | 批量读取启用字典项 |
+| 用户 | GET | `/api/v1/users` | `system:user:list` | 分页列表（keyword, status, roleId, page, pageSize） |
+| 用户 | POST | `/api/v1/users` | `system:user:create` | 新增用户 |
+| 用户 | PUT | `/api/v1/users/:id` | `system:user:update` | 编辑用户 |
+| 用户 | DELETE | `/api/v1/users/:id` | `system:user:delete` | 删除用户（不可删自己/超管） |
+| 用户 | PATCH | `/api/v1/users/:id/status` | `system:user:status` | 启用/禁用 |
+| 用户 | PUT | `/api/v1/users/:id/roles` | `system:user:assign_role` | 分配多角色 |
+| 用户 | PUT | `/api/v1/users/:id/password` | `system:user:reset_password` | 管理员重置密码 |
+| 用户 | GET | `/api/v1/users/export` | `system:user:export` | 导出 CSV（UTF-8 BOM） |
+| 角色 | GET | `/api/v1/roles` | `system:role:list` | 分页列表 |
+| 角色 | POST/PUT/DELETE | `/api/v1/roles[/:id]` | `system:role:*` | 新增/编辑/删除（超管保护、关联校验） |
+| 角色 | GET/PUT | `/api/v1/roles/:id/menus` | `system:role:assign_menu` | 查询/保存角色菜单与按钮权限 |
+| 菜单 | GET/POST/PUT/DELETE | `/api/v1/menus[/:id]` | `system:menu:*` | 树形菜单与按钮权限管理 |
+| 字典 | GET/POST/PUT/DELETE | `/api/v1/dicts[/:id]` | `system:dict:*` | 字典类型 CRUD |
+| 字典 | GET/POST/PUT/DELETE | `/api/v1/dicts/:code/items[/:id]` | `system:dict:*` | 字典项 CRUD |
+| 日志 | GET | `/api/v1/logs` | `system:log:list` | 只读多条件查询（无删除接口，敏感字段脱敏为 `***`） |
