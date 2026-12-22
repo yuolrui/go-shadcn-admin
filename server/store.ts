@@ -408,6 +408,8 @@ function createInitialSeed(): DatabaseState {
       roleCode: 'super_admin',
       sort: 1,
       status: 1,
+      dataScope: 'all',
+      dataScopeDeptIds: [],
       remark: '拥有系统全部权限，不可删除或修改权限',
       createdAt: baseTime,
       updatedAt: baseTime,
@@ -419,7 +421,9 @@ function createInitialSeed(): DatabaseState {
       roleCode: 'ops_admin',
       sort: 2,
       status: 1,
-      remark: '负责用户账号、字典配置与日常系统运维',
+      dataScope: 'dept_and_child',
+      dataScopeDeptIds: [],
+      remark: '负责用户账号、字典配置与日常系统运维（默认本部门及下级）',
       createdAt: baseTime,
       updatedAt: baseTime,
       deletedAt: null,
@@ -430,7 +434,9 @@ function createInitialSeed(): DatabaseState {
       roleCode: 'auditor',
       sort: 3,
       status: 1,
-      remark: '仅具备数据大盘与操作日志审计查看权限',
+      dataScope: 'all',
+      dataScopeDeptIds: [],
+      remark: '仅具备数据大盘与操作日志审计查看权限（全局只读审计）',
       createdAt: baseTime,
       updatedAt: baseTime,
       deletedAt: null,
@@ -441,7 +447,9 @@ function createInitialSeed(): DatabaseState {
       roleCode: 'user_viewer',
       sort: 4,
       status: 1,
-      remark: '仅可访问数据大盘和用户列表（只读，用于权限验证）',
+      dataScope: 'dept_and_child',
+      dataScopeDeptIds: [],
+      remark: '仅可访问数据大盘和本部门及下级用户列表（用于权限验证）',
       createdAt: baseTime,
       updatedAt: baseTime,
       deletedAt: null,
@@ -685,6 +693,22 @@ function createInitialSeed(): DatabaseState {
       icon: '',
       permissionKey: 'system:role:assign_menu',
       sort: 4,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 25,
+      parentId: 20,
+      name: '数据权限',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:role:data_scope',
+      sort: 5,
       hidden: false,
       keepAlive: false,
       status: 1,
@@ -1110,6 +1134,47 @@ function ensurePhase2Migrations(state: DatabaseState): boolean {
       if (!state.roleMenus.some((rm) => rm.roleId === 2 && rm.menuId === mid)) {
         state.roleMenus.push({ roleId: 2, menuId: mid });
       }
+    }
+    state.seq.menus = Math.max(state.seq.menus, 83);
+    dirty = true;
+  }
+
+  // Ensure role dataScope fields exist for existing stores
+  for (const role of state.roles) {
+    if (!role.dataScope) {
+      if (role.roleCode === 'super_admin' || role.roleCode === 'auditor') {
+        role.dataScope = 'all';
+      } else {
+        role.dataScope = 'dept_and_child';
+      }
+      dirty = true;
+    }
+    if (!Array.isArray(role.dataScopeDeptIds)) {
+      role.dataScopeDeptIds = [];
+      dirty = true;
+    }
+  }
+
+  // Ensure system:role:data_scope button permission exists
+  if (!state.menus.some((m) => m.permissionKey === 'system:role:data_scope')) {
+    state.menus.push({
+      id: 25,
+      parentId: 20,
+      name: '数据权限',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:role:data_scope',
+      sort: 5,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: now,
+      updatedAt: now,
+    });
+    if (!state.roleMenus.some((rm) => rm.roleId === 1 && rm.menuId === 25)) {
+      state.roleMenus.push({ roleId: 1, menuId: 25 });
     }
     state.seq.menus = Math.max(state.seq.menus, 83);
     dirty = true;

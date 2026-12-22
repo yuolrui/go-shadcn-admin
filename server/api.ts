@@ -10,7 +10,104 @@ import {
 } from './crypto.ts';
 import { getConfigNumber, getConfigValue, getDb, persistDb } from './store.ts';
 import { buildDeptTree, buildMenuTree, collectDeptDescendantIds, collectDescendantIds } from './tree.ts';
-import type { ConfigRecord, DeptRecord, RoleRecord, UserRecord } from './types.ts';
+import type { ConfigRecord, DataScope, DeptRecord, RoleRecord, UserRecord } from './types.ts';
+
+const DATA_SCOPE_LABELS: Record<DataScope, string> = {
+  all: '全部数据',
+  dept_and_child: '本部门及下级',
+  dept: '仅本部门',
+  self: '仅本人',
+  custom: '自定义部门',
+};
+
+interface EffectiveDataScope {
+  isAll: boolean;
+  scopes: DataScope[];
+  allowedDeptIds: Set<number>;
+  includeSelf: boolean;
+  summaryLabel: string;
+}
+
+function computeEffectiveDataScope(
+  auth: { user: UserRecord; roles: RoleRecord[]; isSuperAdmin: boolean },
+): EffectiveDataScope {
+  if (auth.isSuperAdmin || auth.roles.some((r) => r.dataScope === 'all')) {
+    return {
+      isAll: true,
+      scopes: ['all'],
+      allowedDeptIds: new Set<number>(),
+      includeSelf: true,
+      summaryLabel: DATA_SCOPE_LABELS.all,
+    };
+  }
+
+  const db = getDb();
+  const activeDeptIds = new Set(db.depts.filter((d) => !d.deletedAt).map((d) => d.id));
+  const scopes = Array.from(new Set(auth.roles.map((r) => r.dataScope)));
+  const allowedDeptIds = new Set<number>();
+  let includeSelf = false;
+
+  for (const role of auth.roles) {
+    switch (role.dataScope) {
+      case 'dept_and_child':
+        if (auth.user.deptId !== null && activeDeptIds.has(auth.user.deptId)) {
+          for (const id of collectDeptDescendantIds(db.depts, auth.user.deptId)) {
+            allowedDeptIds.add(id);
+          }
+        }
+        break;
+      case 'dept':
+        if (auth.user.deptId !== null && activeDeptIds.has(auth.user.deptId)) {
+          allowedDeptIds.add(auth.user.deptId);
+        }
+        break;
+      case 'custom':
+        for (const id of role.dataScopeDeptIds ?? []) {
+          if (activeDeptIds.has(id)) allowedDeptIds.add(id);
+        }
+        break;
+      case 'self':
+        includeSelf = true;
+        break;
+      default:
+        break;
+    }
+  }
+
+  const summaryLabel =
+    scopes.length > 0
+      ? scopes.map((s) => DATA_SCOPE_LABELS[s] ?? s).join(' / ')
+      : '未配置范围';
+
+  return {
+    isAll: false,
+    scopes,
+    allowedDeptIds,
+    includeSelf,
+    summaryLabel,
+  };
+}
+
+function canAccessUserByScope(
+  scope: EffectiveDataScope,
+  callerId: number,
+  target: UserRecord,
+): boolean {
+  if (scope.isAll) return true;
+  if (scope.includeSelf && target.id === callerId) return true;
+  if (target.deptId !== null && scope.allowedDeptIds.has(target.deptId)) return true;
+  return false;
+}
+
+function serializeDataScope(scope: EffectiveDataScope) {
+  return {
+    isAll: scope.isAll,
+    scopes: scope.scopes,
+    allowedDeptIds: Array.from(scope.allowedDeptIds),
+    includeSelf: scope.includeSelf,
+    summaryLabel: scope.summaryLabel,
+  };
+}
 
 interface AuthContext {
   user: UserRecord;
@@ -18,6 +115,7 @@ interface AuthContext {
   roleCodes: string[];
   isSuperAdmin: boolean;
   permissions: string[];
+  dataScope: EffectiveDataScope;
   tokenJti: string;
 }
 
@@ -93,12 +191,15 @@ function getUserAuthDetails(userId: number): Omit<AuthContext, 'tokenJti'> | nul
       .map((m) => m.permissionKey);
   }
 
+  const dataScope = computeEffectiveDataScope({ user, roles, isSuperAdmin });
+
   return {
     user,
     roles,
     roleCodes,
     isSuperAdmin,
     permissions: Array.from(new Set(permissions)),
+    dataScope,
   };
 }
 
@@ -140,6 +241,7 @@ function inferActionName(method: string, pathStr: string): string {
   if (pathStr.includes('/users') && pathStr.endsWith('/status')) return '切换用户状态';
   if (pathStr.includes('/users') && pathStr.endsWith('/roles')) return '分配用户角色';
   if (pathStr.includes('/users') && pathStr.endsWith('/password')) return '重置用户密码';
+  if (pathStr.includes('/roles') && pathStr.endsWith('/data-scope')) return '配置角色数据权限';
   if (pathStr.includes('/roles') && pathStr.endsWith('/menus')) return '分配角色权限';
   if (pathStr.startsWith('/api/v1/users')) {
     return method === 'POST' ? '新增用户' : method === 'PUT' ? '编辑用户' : '删除用户';
@@ -262,19 +364,20 @@ function requirePermission(permissionKey: string) {
   };
 }
 
-function getFilteredUsers(query: Request['query']) {
+function getFilteredUsers(query: Request['query'], auth: AuthContext) {
   const db = getDb();
   const keyword = String(query.keyword ?? '').trim().toLowerCase();
   const statusStr = String(query.status ?? '').trim();
   const roleIdNum = query.roleId ? Number(query.roleId) : null;
   const deptIdNum = query.deptId ? Number(query.deptId) : null;
-  const allowedDeptIds =
+  const queryDeptIds =
     deptIdNum && Number.isFinite(deptIdNum)
       ? collectDeptDescendantIds(db.depts, deptIdNum)
       : null;
 
   return db.users
     .filter((u) => !u.deletedAt)
+    .filter((u) => canAccessUserByScope(auth.dataScope, auth.user.id, u))
     .filter((u) => {
       if (keyword) {
         const hit =
@@ -291,8 +394,8 @@ function getFilteredUsers(query: Request['query']) {
         const hasRole = db.userRoles.some((ur) => ur.userId === u.id && ur.roleId === roleIdNum);
         if (!hasRole) return false;
       }
-      if (allowedDeptIds) {
-        if (u.deptId === null || !allowedDeptIds.has(u.deptId)) return false;
+      if (queryDeptIds) {
+        if (u.deptId === null || !queryDeptIds.has(u.deptId)) return false;
       }
       return true;
     })
@@ -411,7 +514,7 @@ function validatePasswordPolicy(password: string): string | null {
   return null;
 }
 
-function getFilteredLogs(query: Request['query']) {
+function getFilteredLogs(query: Request['query'], auth: AuthContext) {
   const db = getDb();
   const username = String(query.username ?? '').trim().toLowerCase();
   const pathFilter = String(query.path ?? '').trim().toLowerCase();
@@ -419,9 +522,20 @@ function getFilteredLogs(query: Request['query']) {
   const statusFilter = String(query.statusCode ?? '').trim();
   const startDate = String(query.startDate ?? '').trim();
   const endDate = String(query.endDate ?? '').trim();
+  const userById = new Map(db.users.map((u) => [u.id, u]));
 
   return db.operationLogs
     .filter((log) => {
+      if (!auth.dataScope.isAll) {
+        if (auth.dataScope.includeSelf && log.userId === auth.user.id) {
+          // allowed
+        } else {
+          const actor = userById.get(log.userId);
+          if (!actor || !canAccessUserByScope(auth.dataScope, auth.user.id, actor)) {
+            return false;
+          }
+        }
+      }
       if (
         username &&
         !log.username.toLowerCase().includes(username) &&
@@ -575,6 +689,7 @@ export function createApiRouter() {
       isSuperAdmin: auth.isSuperAdmin,
       permissions: auth.permissions,
       menus: menuTree,
+      dataScope: serializeDataScope(auth.dataScope),
     });
   });
 
@@ -685,7 +800,16 @@ export function createApiRouter() {
       };
     });
 
-    const recentLogs = [...db.operationLogs]
+    const userById = new Map(db.users.map((u) => [u.id, u]));
+    const scopedLogs = req.auth!.dataScope.isAll
+      ? db.operationLogs
+      : db.operationLogs.filter((log) => {
+          if (req.auth!.dataScope.includeSelf && log.userId === req.auth!.user.id) return true;
+          const actor = userById.get(log.userId);
+          return Boolean(actor && canAccessUserByScope(req.auth!.dataScope, req.auth!.user.id, actor));
+        });
+
+    const recentLogs = [...scopedLogs]
       .sort((a, b) => b.id - a.id)
       .slice(0, 10);
 
@@ -722,7 +846,7 @@ export function createApiRouter() {
 
   // ==================== USERS ====================
   router.get('/users/export', requirePermission('system:user:export'), (req, res) => {
-    const matched = getFilteredUsers(req.query);
+    const matched = getFilteredUsers(req.query, req.auth!);
     const header = ['用户名', '昵称', '所属部门', '角色', '邮箱', '手机号', '状态', '创建时间'];
     const lines = [header.map(sanitizeCsvCell).join(',')];
 
@@ -754,7 +878,7 @@ export function createApiRouter() {
 
   router.get('/users', requirePermission('system:user:list'), (req, res) => {
     const { page, pageSize } = parsePagination(req.query);
-    const matched = getFilteredUsers(req.query);
+    const matched = getFilteredUsers(req.query, req.auth!);
     const start = (page - 1) * pageSize;
     const paged = matched.slice(start, start + pageSize).map(serializeUser);
     sendResponse(res, 200, 'success', paged, matched.length);
@@ -795,6 +919,12 @@ export function createApiRouter() {
     ) {
       sendResponse(res, 400, '所选部门不存在', null);
       return;
+    }
+    if (!req.auth!.dataScope.isAll) {
+      if (parsed.data.deptId === null || !req.auth!.dataScope.allowedDeptIds.has(parsed.data.deptId)) {
+        sendResponse(res, 403, '无权在当前数据权限范围外的部门创建用户', null);
+        return;
+      }
     }
 
     const now = new Date().toISOString();
@@ -839,6 +969,10 @@ export function createApiRouter() {
       sendResponse(res, 404, '用户不存在', null);
       return;
     }
+    if (!canAccessUserByScope(req.auth!.dataScope, req.auth!.user.id, user)) {
+      sendResponse(res, 403, '该用户不在当前角色的数据权限范围内', null);
+      return;
+    }
     const targetDetails = getUserAuthDetails(user.id);
     if (targetDetails?.isSuperAdmin && !req.auth!.isSuperAdmin) {
       sendResponse(res, 403, '超级管理员账号仅超管可操作', null);
@@ -850,6 +984,15 @@ export function createApiRouter() {
       !db.depts.some((d) => d.id === parsed.data.deptId && !d.deletedAt)
     ) {
       sendResponse(res, 400, '所选部门不存在', null);
+      return;
+    }
+    if (
+      !req.auth!.dataScope.isAll &&
+      typeof parsed.data.deptId !== 'undefined' &&
+      parsed.data.deptId !== null &&
+      !req.auth!.dataScope.allowedDeptIds.has(parsed.data.deptId)
+    ) {
+      sendResponse(res, 403, '无权将用户移动至当前数据权限范围外的部门', null);
       return;
     }
     user.nickname = parsed.data.nickname;
@@ -876,6 +1019,10 @@ export function createApiRouter() {
     const user = db.users.find((u) => u.id === id && !u.deletedAt);
     if (!user) {
       sendResponse(res, 404, '用户不存在', null);
+      return;
+    }
+    if (!canAccessUserByScope(req.auth!.dataScope, req.auth!.user.id, user)) {
+      sendResponse(res, 403, '该用户不在当前角色的数据权限范围内', null);
       return;
     }
     const targetDetails = getUserAuthDetails(user.id);
@@ -906,6 +1053,10 @@ export function createApiRouter() {
       sendResponse(res, 404, '用户不存在', null);
       return;
     }
+    if (!canAccessUserByScope(req.auth!.dataScope, req.auth!.user.id, user)) {
+      sendResponse(res, 403, '该用户不在当前角色的数据权限范围内', null);
+      return;
+    }
     const targetDetails = getUserAuthDetails(user.id);
     if (targetDetails?.isSuperAdmin && !req.auth!.isSuperAdmin) {
       sendResponse(res, 403, '超级管理员账号仅超管可操作', null);
@@ -928,6 +1079,10 @@ export function createApiRouter() {
     const user = db.users.find((u) => u.id === id && !u.deletedAt);
     if (!user) {
       sendResponse(res, 404, '用户不存在', null);
+      return;
+    }
+    if (!canAccessUserByScope(req.auth!.dataScope, req.auth!.user.id, user)) {
+      sendResponse(res, 403, '该用户不在当前角色的数据权限范围内', null);
       return;
     }
     const targetDetails = getUserAuthDetails(user.id);
@@ -968,6 +1123,10 @@ export function createApiRouter() {
     const user = db.users.find((u) => u.id === id && !u.deletedAt);
     if (!user) {
       sendResponse(res, 404, '用户不存在', null);
+      return;
+    }
+    if (!canAccessUserByScope(req.auth!.dataScope, req.auth!.user.id, user)) {
+      sendResponse(res, 403, '该用户不在当前角色的数据权限范围内', null);
       return;
     }
     const targetDetails = getUserAuthDetails(user.id);
@@ -1043,6 +1202,8 @@ export function createApiRouter() {
     const role: RoleRecord = {
       id: db.seq.roles,
       ...parsed.data,
+      dataScope: 'dept_and_child',
+      dataScopeDeptIds: [],
       createdAt: now,
       updatedAt: now,
       deletedAt: null,
@@ -1152,6 +1313,66 @@ export function createApiRouter() {
     sendResponse(res, 200, '角色菜单权限已保存', { roleId: id, menuIds: validIds });
   });
 
+  router.get('/roles/:id/data-scope', requirePermission('system:role:list'), (req, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const role = db.roles.find((r) => r.id === id && !r.deletedAt);
+    if (!role) {
+      sendResponse(res, 404, '角色不存在', null);
+      return;
+    }
+    sendResponse(res, 200, 'success', {
+      roleId: role.id,
+      roleCode: role.roleCode,
+      roleName: role.roleName,
+      dataScope: role.dataScope,
+      dataScopeDeptIds: role.dataScopeDeptIds ?? [],
+      deptTree: buildDeptTree(db.depts, 0),
+    });
+  });
+
+  router.put('/roles/:id/data-scope', requirePermission('system:role:data_scope'), (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = z
+      .object({
+        dataScope: z.enum(['all', 'dept_and_child', 'dept', 'self', 'custom']),
+        deptIds: z.array(z.number().int().positive()).optional().default([]),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, '数据权限参数不合法', null);
+      return;
+    }
+    const db = getDb();
+    const role = db.roles.find((r) => r.id === id && !r.deletedAt);
+    if (!role) {
+      sendResponse(res, 404, '角色不存在', null);
+      return;
+    }
+    if (role.roleCode === 'super_admin') {
+      sendResponse(res, 403, '超级管理员角色默认拥有全部数据权限，不可修改', null);
+      return;
+    }
+    const activeDeptIds = new Set(db.depts.filter((d) => !d.deletedAt).map((d) => d.id));
+    const validDeptIds =
+      parsed.data.dataScope === 'custom'
+        ? Array.from(new Set(parsed.data.deptIds)).filter((did) => activeDeptIds.has(did))
+        : [];
+    if (parsed.data.dataScope === 'custom' && validDeptIds.length === 0) {
+      sendResponse(res, 400, '自定义部门范围至少需要选择一个有效部门', null);
+      return;
+    }
+    role.dataScope = parsed.data.dataScope;
+    role.dataScopeDeptIds = validDeptIds;
+    role.updatedAt = new Date().toISOString();
+    persistDb(db);
+    sendResponse(res, 200, '角色数据权限已保存', {
+      roleId: role.id,
+      dataScope: role.dataScope,
+      dataScopeDeptIds: role.dataScopeDeptIds,
+    });
+  });
+
   // ==================== MENUS ====================
   router.get('/menus', requirePermission('system:menu:list'), (req, res) => {
     const db = getDb();
@@ -1258,14 +1479,25 @@ export function createApiRouter() {
     if (
       !req.auth!.isSuperAdmin &&
       !req.auth!.permissions.includes('system:user:list') &&
-      !req.auth!.permissions.includes('system:dept:list')
+      !req.auth!.permissions.includes('system:dept:list') &&
+      !req.auth!.permissions.includes('system:role:list') &&
+      !req.auth!.permissions.includes('system:role:data_scope')
     ) {
       sendResponse(res, 403, '权限不足', null);
       return;
     }
     const db = getDb();
-    const counts = computeDeptUserCounts();
-    const tree = buildDeptTree(db.depts, 0, counts);
+    const scopedCounts = new Map<number, number>();
+    for (const u of db.users) {
+      if (
+        !u.deletedAt &&
+        u.deptId !== null &&
+        canAccessUserByScope(req.auth!.dataScope, req.auth!.user.id, u)
+      ) {
+        scopedCounts.set(u.deptId, (scopedCounts.get(u.deptId) ?? 0) + 1);
+      }
+    }
+    const tree = buildDeptTree(db.depts, 0, scopedCounts);
     const list = db.depts
       .filter((d) => !d.deletedAt)
       .sort((a, b) => a.sort - b.sort || a.id - b.id)
@@ -1664,7 +1896,7 @@ export function createApiRouter() {
 
   // ==================== OPERATION LOGS (Read-only + CSV Export!) ====================
   router.get('/logs/export', requirePermission('system:log:export'), (req, res) => {
-    const filtered = getFilteredLogs(req.query);
+    const filtered = getFilteredLogs(req.query, req.auth!);
     const header = ['ID', '操作人', '账号', '动作', '方法', '请求路径', '状态码', '耗时(ms)', '来源 IP', '操作时间', '脱敏参数'];
     const lines = [header.map(sanitizeCsvCell).join(',')];
 
@@ -1696,7 +1928,7 @@ export function createApiRouter() {
 
   router.get('/logs', requirePermission('system:log:list'), (req, res) => {
     const { page, pageSize } = parsePagination(req.query);
-    const filtered = getFilteredLogs(req.query);
+    const filtered = getFilteredLogs(req.query, req.auth!);
     const start = (page - 1) * pageSize;
     const paged = filtered.slice(start, start + pageSize);
     sendResponse(res, 200, 'success', paged, filtered.length);

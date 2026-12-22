@@ -5,6 +5,16 @@ export interface ApiResponse<T> {
   total?: number;
 }
 
+export type DataScope = 'all' | 'dept_and_child' | 'dept' | 'self' | 'custom';
+
+export interface DataScopeSummary {
+  isAll: boolean;
+  scopes: DataScope[];
+  allowedDeptIds: number[];
+  includeSelf: boolean;
+  summaryLabel: string;
+}
+
 export interface RoleSummary {
   id: number;
   roleName: string;
@@ -60,6 +70,8 @@ export interface RoleDTO {
   roleCode: string;
   sort: number;
   status: number;
+  dataScope: DataScope;
+  dataScopeDeptIds: number[];
   remark: string;
   userCount?: number;
   menuCount?: number;
@@ -132,6 +144,7 @@ export interface AuthProfileDTO {
   isSuperAdmin: boolean;
   permissions: string[];
   menus: MenuDTO[];
+  dataScope: DataScopeSummary;
 }
 
 export interface DashboardSummaryDTO {

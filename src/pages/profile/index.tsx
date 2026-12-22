@@ -18,7 +18,7 @@ type ProfileFormValues = z.infer<typeof profileFormSchema>;
 type PasswordFormValues = z.infer<typeof changePasswordSchema>;
 
 export function ProfilePage() {
-  const { user, roles, refreshProfile } = useAuth();
+  const { user, roles, dataScope, refreshProfile } = useAuth();
 
   const profileForm = useForm<ProfileFormValues>({
     resolver: zodResolver(profileFormSchema),
@@ -92,9 +92,19 @@ export function ProfilePage() {
               <span className="font-medium text-foreground">{user?.nickname}</span>
             </div>
             <div className="flex items-center justify-between border-b border-border pb-2.5">
+              <span className="text-muted-foreground">所属部门</span>
+              <span className="text-foreground">{user?.deptName || '未分配'}</span>
+            </div>
+            <div className="flex items-center justify-between border-b border-border pb-2.5">
               <span className="text-muted-foreground">所属角色</span>
               <span className="text-foreground">
                 {roles.map((r) => r.roleName).join(' · ') || '-'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between border-b border-border pb-2.5">
+              <span className="text-muted-foreground">数据权限范围</span>
+              <span className="font-medium text-foreground">
+                {dataScope?.summaryLabel || '全部数据'}
               </span>
             </div>
             <div className="flex items-center justify-between">

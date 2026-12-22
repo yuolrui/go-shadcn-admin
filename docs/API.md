@@ -40,10 +40,11 @@
 | 角色 | GET | `/api/v1/roles` | `system:role:list` | 分页列表 |
 | 角色 | POST/PUT/DELETE | `/api/v1/roles[/:id]` | `system:role:*` | 新增/编辑/删除（超管保护、关联校验） |
 | 角色 | GET/PUT | `/api/v1/roles/:id/menus` | `system:role:assign_menu` | 查询/保存角色菜单与按钮权限 |
+| 角色 | GET/PUT | `/api/v1/roles/:id/data-scope` | `system:role:data_scope` | 查询/保存角色数据权限范围（all/dept_and_child/dept/self/custom） |
 | 菜单 | GET/POST/PUT/DELETE | `/api/v1/menus[/:id]` | `system:menu:*` | 树形菜单与按钮权限管理 |
 | 字典 | GET/POST/PUT/DELETE | `/api/v1/dicts[/:id]` | `system:dict:*` | 字典类型 CRUD |
 | 字典 | GET/POST/PUT/DELETE | `/api/v1/dicts/:code/items[/:id]` | `system:dict:*` | 字典项 CRUD |
 | 配置 | GET | `/api/v1/public/site-config` | 公开 | 站点名称、副标题、默认跨度与最小密码长度 |
 | 配置 | GET/POST/PUT/DELETE | `/api/v1/configs[/:id]` | `system:config:*` | 系统配置查询、新增、更新、删除（内置参数不可删除） |
-| 日志 | GET | `/api/v1/logs` | `system:log:list` | 只读多条件查询（无删除接口，敏感字段脱敏为 `***`） |
-| 日志 | GET | `/api/v1/logs/export` | `system:log:export` | 按当前筛选条件导出脱敏 CSV（UTF-8 BOM） |
+| 日志 | GET | `/api/v1/logs` | `system:log:list` | 只读多条件查询（按数据权限范围过滤，无删除接口，敏感字段脱敏为 `***`） |
+| 日志 | GET | `/api/v1/logs/export` | `system:log:export` | 按当前筛选条件与数据权限范围导出脱敏 CSV（UTF-8 BOM） |

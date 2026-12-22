@@ -1,4 +1,5 @@
 export type MenuType = 'directory' | 'menu' | 'button';
+export type DataScope = 'all' | 'dept_and_child' | 'dept' | 'self' | 'custom';
 
 export interface UserRecord {
   id: number;
@@ -43,6 +44,8 @@ export interface RoleRecord {
   roleCode: string;
   sort: number;
   status: number; // 1 enabled, 0 disabled
+  dataScope: DataScope;
+  dataScopeDeptIds: number[];
   remark: string;
   createdAt: string;
   updatedAt: string;

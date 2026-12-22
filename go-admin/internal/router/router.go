@@ -1,0 +1,121 @@
+package router
+
+import (
+	"net/http"
+	"time"
+
+	"go-admin/internal/config"
+	"go-admin/internal/handler"
+	"go-admin/internal/middleware"
+	"go-admin/internal/service"
+	"go-admin/pkg/jwtutil"
+	"go-admin/pkg/response"
+
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+)
+
+func New(cfg *config.Config, db *gorm.DB) *gin.Engine {
+	r := gin.New()
+	r.Use(gin.Recovery())
+	r.Use(middleware.CORS(cfg.AllowedOrigins))
+
+	jwtMgr := jwtutil.NewManager(cfg.JWTSecret)
+	cfgSvc := service.NewConfigService(db)
+	authSvc := service.NewAuthService(db)
+	limiter := service.NewLoginLimiter()
+	h := handler.New(db, cfgSvc, authSvc, limiter)
+
+	r.GET("/healthz", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{
+			"status":    "ok",
+			"timestamp": time.Now().UTC().Format(time.RFC3339),
+		})
+	})
+
+	api := r.Group("/api/v1")
+	api.Use(middleware.OperationLog(db, cfgSvc))
+
+	// Public endpoints
+	api.GET("/public/site-config", h.PublicSiteConfig)
+	api.POST("/auth/login", h.Login(jwtMgr))
+
+	// Authenticated endpoints
+	authed := api.Group("")
+	authed.Use(middleware.JWTAuth(jwtMgr, authSvc))
+
+	// Auth & profile
+	authed.POST("/auth/logout", h.Logout(jwtMgr))
+	authed.GET("/auth/profile", h.GetProfile)
+	authed.PUT("/auth/profile", h.UpdateProfile)
+	authed.PUT("/auth/password", h.ChangePassword)
+
+	// Dashboard
+	authed.GET("/dashboard/summary", h.DashboardSummary)
+
+	// Dictionaries (static /dicts/batch registered before wildcard :code)
+	authed.GET("/dicts/batch", h.BatchDictItems)
+	authed.GET("/dicts", middleware.RequirePermission("system:dict:list"), h.ListDictTypes)
+	authed.POST("/dicts", middleware.RequirePermission("system:dict:create"), h.CreateDictType)
+	authed.PUT("/dicts/:code", middleware.RequirePermission("system:dict:update"), h.UpdateDictType)
+	authed.DELETE("/dicts/:code", middleware.RequirePermission("system:dict:delete"), h.DeleteDictType)
+	authed.GET("/dicts/:code/items", middleware.RequirePermission("system:dict:list"), h.ListDictItems)
+	authed.POST("/dicts/:code/items", middleware.RequirePermission("system:dict:create"), h.CreateDictItem)
+	authed.PUT("/dicts/:code/items/:id", middleware.RequirePermission("system:dict:update"), h.UpdateDictItem)
+	authed.DELETE("/dicts/:code/items/:id", middleware.RequirePermission("system:dict:delete"), h.DeleteDictItem)
+
+	// Users (static /users/export registered before wildcard :id)
+	authed.GET("/users/export", middleware.RequirePermission("system:user:export"), h.ExportUsersCSV)
+	authed.GET("/users", middleware.RequirePermission("system:user:list"), h.ListUsers)
+	authed.POST("/users", middleware.RequirePermission("system:user:create"), h.CreateUser)
+	authed.PUT("/users/:id", middleware.RequirePermission("system:user:update"), h.UpdateUser)
+	authed.DELETE("/users/:id", middleware.RequirePermission("system:user:delete"), h.DeleteUser)
+	authed.PATCH("/users/:id/status", middleware.RequirePermission("system:user:status"), h.ToggleUserStatus)
+	authed.PUT("/users/:id/roles", middleware.RequirePermission("system:user:assign_role"), h.AssignUserRoles)
+	authed.PUT("/users/:id/password", middleware.RequirePermission("system:user:reset_password"), h.ResetUserPassword)
+
+	// Roles (static /roles/options registered before wildcard :id)
+	authed.GET("/roles/options", middleware.RequireAnyPermission("system:user:list", "system:role:list"), h.RoleOptions)
+	authed.GET("/roles", middleware.RequirePermission("system:role:list"), h.ListRoles)
+	authed.POST("/roles", middleware.RequirePermission("system:role:create"), h.CreateRole)
+	authed.PUT("/roles/:id", middleware.RequirePermission("system:role:update"), h.UpdateRole)
+	authed.DELETE("/roles/:id", middleware.RequirePermission("system:role:delete"), h.DeleteRole)
+	authed.GET("/roles/:id/menus", middleware.RequirePermission("system:role:list"), h.GetRoleMenus)
+	authed.PUT("/roles/:id/menus", middleware.RequirePermission("system:role:assign_menu"), h.UpdateRoleMenus)
+	authed.GET("/roles/:id/data-scope", middleware.RequirePermission("system:role:list"), h.GetRoleDataScope)
+	authed.PUT("/roles/:id/data-scope", middleware.RequirePermission("system:role:data_scope"), h.UpdateRoleDataScope)
+
+	// Departments (static /depts/options registered before wildcard :id)
+	authed.GET("/depts/options", middleware.RequireAnyPermission(
+		"system:user:list",
+		"system:dept:list",
+		"system:role:list",
+		"system:role:data_scope",
+	), h.DeptOptions)
+	authed.GET("/depts", middleware.RequirePermission("system:dept:list"), h.ListDepts)
+	authed.POST("/depts", middleware.RequirePermission("system:dept:create"), h.CreateDept)
+	authed.PUT("/depts/:id", middleware.RequirePermission("system:dept:update"), h.UpdateDept)
+	authed.DELETE("/depts/:id", middleware.RequirePermission("system:dept:delete"), h.DeleteDept)
+
+	// Menus
+	authed.GET("/menus", middleware.RequirePermission("system:menu:list"), h.ListMenus)
+	authed.POST("/menus", middleware.RequirePermission("system:menu:create"), h.CreateMenu)
+	authed.PUT("/menus/:id", middleware.RequirePermission("system:menu:update"), h.UpdateMenu)
+	authed.DELETE("/menus/:id", middleware.RequirePermission("system:menu:delete"), h.DeleteMenu)
+
+	// System configs
+	authed.GET("/configs", middleware.RequirePermission("system:config:list"), h.ListConfigs)
+	authed.POST("/configs", middleware.RequirePermission("system:config:create"), h.CreateConfig)
+	authed.PUT("/configs/:id", middleware.RequirePermission("system:config:update"), h.UpdateConfig)
+	authed.DELETE("/configs/:id", middleware.RequirePermission("system:config:delete"), h.DeleteConfig)
+
+	// Operation logs (read-only + CSV export)
+	authed.GET("/logs/export", middleware.RequirePermission("system:log:export"), h.ExportLogsCSV)
+	authed.GET("/logs", middleware.RequirePermission("system:log:list"), h.ListLogs)
+
+	r.NoRoute(func(c *gin.Context) {
+		response.Fail(c, http.StatusNotFound, "接口不存在")
+	})
+
+	return r
+}

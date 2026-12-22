@@ -70,7 +70,7 @@ type ResetPasswordValues = z.infer<typeof resetPasswordSchema>;
 
 export function UserPage() {
   const queryClient = useQueryClient();
-  const { user: currentUser } = useAuth();
+  const { user: currentUser, dataScope } = useAuth();
   const { hasPermission } = usePermission();
   const statusDict = useDict('sys_user_status');
   const genderDict = useDict('sys_user_gender');
@@ -116,7 +116,12 @@ export function UserPage() {
     () => filterDeptTree(deptTree, deptKeyword),
     [deptTree, deptKeyword],
   );
-  const flatDeptOptions = useMemo(() => flattenDeptOptions(deptTree), [deptTree]);
+  const flatDeptOptions = useMemo(() => {
+    const allOpts = flattenDeptOptions(deptTree);
+    if (!dataScope || dataScope.isAll) return allOpts;
+    const allowed = new Set(dataScope.allowedDeptIds);
+    return allOpts.filter((opt) => allowed.has(opt.id));
+  }, [deptTree, dataScope]);
 
   const selectedDeptName = useMemo(() => {
     if (selectedDeptId === null) return '';
@@ -455,6 +460,7 @@ export function UserPage() {
           <h1 className="text-xl font-semibold tracking-tight text-foreground">用户管理</h1>
           <p className="mt-1 text-xs text-muted-foreground">
             维护系统登录账号、状态启停、角色绑定及密码重置
+            {dataScope ? ` · 当前数据范围：${dataScope.summaryLabel}` : ''}
           </p>
         </div>
 

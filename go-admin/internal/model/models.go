@@ -1,0 +1,164 @@
+package model
+
+import (
+	"time"
+
+	"gorm.io/gorm"
+)
+
+const (
+	ScopeAll          = "all"
+	ScopeDeptAndChild = "dept_and_child"
+	ScopeDept         = "dept"
+	ScopeSelf         = "self"
+	ScopeCustom       = "custom"
+)
+
+type Department struct {
+	ID        int64          `gorm:"primaryKey;autoIncrement" json:"id"`
+	ParentID  int64          `gorm:"column:parent_id;not null;default:0;index" json:"parentId"`
+	DeptName  string         `gorm:"column:dept_name;size:50;not null" json:"deptName"`
+	DeptCode  string         `gorm:"column:dept_code;size:40;not null" json:"deptCode"`
+	Leader    string         `gorm:"column:leader;size:40;not null;default:''" json:"leader"`
+	Phone     string         `gorm:"column:phone;size:20;not null;default:''" json:"phone"`
+	Sort      int            `gorm:"column:sort;not null;default:1" json:"sort"`
+	Status    int16          `gorm:"column:status;not null;default:1" json:"status"`
+	Remark    string         `gorm:"column:remark;size:200;not null;default:''" json:"remark"`
+	CreatedAt time.Time      `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
+	UpdatedAt time.Time      `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
+	DeletedAt gorm.DeletedAt `gorm:"column:deleted_at;index" json:"-"`
+}
+
+func (Department) TableName() string { return "departments" }
+
+type User struct {
+	ID        int64          `gorm:"primaryKey;autoIncrement" json:"id"`
+	Username  string         `gorm:"column:username;size:50;not null;uniqueIndex" json:"username"`
+	Password  string         `gorm:"column:password;size:255;not null" json:"-"`
+	Nickname  string         `gorm:"column:nickname;size:60;not null" json:"nickname"`
+	Phone     string         `gorm:"column:phone;size:30;default:''" json:"phone"`
+	Email     string         `gorm:"column:email;size:120;default:''" json:"email"`
+	Gender    string         `gorm:"column:gender;size:4;default:'0'" json:"gender"`
+	Status    int16          `gorm:"column:status;not null;default:1" json:"status"`
+	DeptID    *int64         `gorm:"column:dept_id;index" json:"deptId"`
+	Remark    string         `gorm:"column:remark;size:255;default:''" json:"remark"`
+	CreatedAt time.Time      `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
+	UpdatedAt time.Time      `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
+	DeletedAt gorm.DeletedAt `gorm:"column:deleted_at;index" json:"-"`
+}
+
+func (User) TableName() string { return "users" }
+
+type Role struct {
+	ID        int64          `gorm:"primaryKey;autoIncrement" json:"id"`
+	RoleName  string         `gorm:"column:role_name;size:60;not null" json:"roleName"`
+	RoleCode  string         `gorm:"column:role_code;size:60;not null;uniqueIndex" json:"roleCode"`
+	Sort      int            `gorm:"column:sort;not null;default:1" json:"sort"`
+	Status    int16          `gorm:"column:status;not null;default:1" json:"status"`
+	DataScope string         `gorm:"column:data_scope;size:24;not null;default:'dept_and_child'" json:"dataScope"`
+	Remark    string         `gorm:"column:remark;size:255;default:''" json:"remark"`
+	CreatedAt time.Time      `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
+	UpdatedAt time.Time      `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
+	DeletedAt gorm.DeletedAt `gorm:"column:deleted_at;index" json:"-"`
+}
+
+func (Role) TableName() string { return "roles" }
+
+type UserRole struct {
+	UserID int64 `gorm:"column:user_id;primaryKey" json:"userId"`
+	RoleID int64 `gorm:"column:role_id;primaryKey" json:"roleId"`
+}
+
+func (UserRole) TableName() string { return "user_roles" }
+
+type RoleDepartment struct {
+	RoleID int64 `gorm:"column:role_id;primaryKey" json:"roleId"`
+	DeptID int64 `gorm:"column:dept_id;primaryKey;index" json:"deptId"`
+}
+
+func (RoleDepartment) TableName() string { return "role_departments" }
+
+type Menu struct {
+	ID            int64     `gorm:"primaryKey;autoIncrement" json:"id"`
+	ParentID      int64     `gorm:"column:parent_id;not null;default:0;index" json:"parentId"`
+	Name          string    `gorm:"column:name;size:60;not null" json:"name"`
+	Type          string    `gorm:"column:type;size:20;not null" json:"type"`
+	Path          string    `gorm:"column:path;size:160;default:''" json:"path"`
+	Component     string    `gorm:"column:component;size:160;default:''" json:"component"`
+	Icon          string    `gorm:"column:icon;size:60;default:''" json:"icon"`
+	PermissionKey string    `gorm:"column:permission_key;size:100;default:''" json:"permissionKey"`
+	Sort          int       `gorm:"column:sort;not null;default:1" json:"sort"`
+	Hidden        bool      `gorm:"column:hidden;not null;default:false" json:"hidden"`
+	KeepAlive     bool      `gorm:"column:keep_alive;not null;default:false" json:"keepAlive"`
+	Status        int16     `gorm:"column:status;not null;default:1" json:"status"`
+	CreatedAt     time.Time `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
+	UpdatedAt     time.Time `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
+}
+
+func (Menu) TableName() string { return "menus" }
+
+type RoleMenu struct {
+	RoleID int64 `gorm:"column:role_id;primaryKey" json:"roleId"`
+	MenuID int64 `gorm:"column:menu_id;primaryKey" json:"menuId"`
+}
+
+func (RoleMenu) TableName() string { return "role_menus" }
+
+type DictType struct {
+	ID        int64     `gorm:"primaryKey;autoIncrement" json:"id"`
+	DictCode  string    `gorm:"column:dict_code;size:80;not null;uniqueIndex" json:"dictCode"`
+	DictName  string    `gorm:"column:dict_name;size:80;not null" json:"dictName"`
+	Status    int16     `gorm:"column:status;not null;default:1" json:"status"`
+	Remark    string    `gorm:"column:remark;size:255;default:''" json:"remark"`
+	CreatedAt time.Time `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
+	UpdatedAt time.Time `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
+}
+
+func (DictType) TableName() string { return "dict_types" }
+
+type DictItem struct {
+	ID        int64     `gorm:"primaryKey;autoIncrement" json:"id"`
+	DictCode  string    `gorm:"column:dict_code;size:80;not null;index" json:"dictCode"`
+	Label     string    `gorm:"column:label;size:80;not null" json:"label"`
+	Value     string    `gorm:"column:value;size:80;not null" json:"value"`
+	Sort      int       `gorm:"column:sort;not null;default:1" json:"sort"`
+	Status    int16     `gorm:"column:status;not null;default:1" json:"status"`
+	TagStyle  string    `gorm:"column:tag_style;size:30;default:'default'" json:"tagStyle"`
+	CreatedAt time.Time `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
+	UpdatedAt time.Time `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
+}
+
+func (DictItem) TableName() string { return "dict_items" }
+
+type SystemConfig struct {
+	ID          int64     `gorm:"primaryKey;autoIncrement" json:"id"`
+	ConfigKey   string    `gorm:"column:config_key;size:100;not null;uniqueIndex" json:"configKey"`
+	ConfigName  string    `gorm:"column:config_name;size:80;not null" json:"configName"`
+	ConfigValue string    `gorm:"column:config_value;type:text;not null;default:''" json:"configValue"`
+	Group       string    `gorm:"column:config_group;size:32;not null;default:'system';index" json:"group"`
+	ValueType   string    `gorm:"column:value_type;size:20;not null;default:'string'" json:"valueType"`
+	IsSystem    bool      `gorm:"column:is_system;not null;default:false" json:"isSystem"`
+	Remark      string    `gorm:"column:remark;size:255;default:''" json:"remark"`
+	CreatedAt   time.Time `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
+	UpdatedAt   time.Time `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
+}
+
+func (SystemConfig) TableName() string { return "system_configs" }
+
+type OperationLog struct {
+	ID         int64     `gorm:"primaryKey;autoIncrement" json:"id"`
+	UserID     int64     `gorm:"column:user_id;not null;default:0;index" json:"userId"`
+	Username   string    `gorm:"column:username;size:50;not null;default:''" json:"username"`
+	Nickname   string    `gorm:"column:nickname;size:60;not null;default:''" json:"nickname"`
+	IP         string    `gorm:"column:ip;size:64;not null;default:''" json:"ip"`
+	Method     string    `gorm:"column:method;size:16;not null" json:"method"`
+	Path       string    `gorm:"column:path;size:255;not null" json:"path"`
+	Action     string    `gorm:"column:action;size:120;not null;default:''" json:"action"`
+	Params     string    `gorm:"column:params;type:text;default:'{}'" json:"params"`
+	StatusCode int       `gorm:"column:status_code;not null" json:"statusCode"`
+	DurationMs int       `gorm:"column:duration_ms;not null;default:0" json:"durationMs"`
+	UserAgent  string    `gorm:"column:user_agent;size:512;default:''" json:"userAgent"`
+	CreatedAt  time.Time `gorm:"column:created_at;autoCreateTime;index" json:"createdAt"`
+}
+
+func (OperationLog) TableName() string { return "operation_logs" }

@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { apiRequest, registerUnauthorizedHandler, setAuthToken } from '@/src/lib/request';
-import type { AuthProfileDTO, MenuDTO, RoleSummary, UserDTO } from '@/src/types';
+import type { AuthProfileDTO, DataScopeSummary, MenuDTO, RoleSummary, UserDTO } from '@/src/types';
 
 interface AuthState {
   isAuthenticated: boolean;
@@ -11,6 +11,7 @@ interface AuthState {
   isSuperAdmin: boolean;
   permissions: string[];
   menus: MenuDTO[];
+  dataScope: DataScopeSummary | null;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -80,6 +81,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isSuperAdmin: profile?.isSuperAdmin ?? false,
         permissions: profile?.permissions ?? [],
         menus: profile?.menus ?? [],
+        dataScope: profile?.dataScope ?? null,
         login,
         logout,
         refreshProfile,

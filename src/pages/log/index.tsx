@@ -14,9 +14,11 @@ import { Label } from '@/src/components/ui/label';
 import { Select } from '@/src/components/ui/select';
 import { apiRequest, http } from '@/src/lib/request';
 import { downloadBlob, formatDateTime, formatPrettyParams } from '@/src/lib/utils';
+import { useAuth } from '@/src/stores/auth-store';
 import type { OperationLogDTO } from '@/src/types';
 
 export function LogPage() {
+  const { dataScope } = useAuth();
   const [draft, setDraft] = useState({
     username: '',
     path: '',
@@ -172,7 +174,8 @@ export function LogPage() {
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-foreground">操作日志</h1>
           <p className="mt-1 text-xs text-muted-foreground">
-            只读审计日志 · 自动记录写操作及导出请求，密码与令牌等敏感字段在入库前已脱敏为 ***
+            只读审计日志 · 敏感字段已脱敏为 ***
+            {dataScope ? ` · 当前数据范围：${dataScope.summaryLabel}` : ''}
           </p>
         </div>
 

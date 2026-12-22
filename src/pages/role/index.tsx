@@ -3,7 +3,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { ChevronDown, ChevronRight, KeyRound, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, Database, KeyRound, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { AuthButton } from '@/src/components/business/auth-button';
@@ -21,7 +21,37 @@ import { Textarea } from '@/src/components/ui/textarea';
 import { apiRequest } from '@/src/lib/request';
 import { roleFormSchema } from '@/src/lib/schemas';
 import { cn, formatDateTime } from '@/src/lib/utils';
-import type { MenuDTO, RoleDTO } from '@/src/types';
+import { useAuth } from '@/src/stores/auth-store';
+import type { DataScope, DeptDTO, MenuDTO, RoleDTO } from '@/src/types';
+
+const DATA_SCOPE_OPTIONS: Array<{ value: DataScope; label: string; desc: string }> = [
+  { value: 'all', label: '全部数据', desc: '可查看与操作全公司所有部门及人员数据' },
+  { value: 'dept_and_child', label: '本部门及下级', desc: '仅限当前用户所属部门及其所有子部门' },
+  { value: 'dept', label: '仅本部门', desc: '仅限当前用户直属部门数据，不含下级' },
+  { value: 'self', label: '仅本人', desc: '仅可访问本人账号及相关操作记录' },
+  { value: 'custom', label: '自定义部门', desc: '按下方勾选的指定部门集合授权访问' },
+];
+
+const SCOPE_PAD_CLASSES = ['pl-2', 'pl-7', 'pl-12', 'pl-16', 'pl-20'];
+
+function formatScopeLabel(role: RoleDTO): {
+  label: string;
+  tone: 'info' | 'success' | 'warning' | 'muted';
+} {
+  switch (role.dataScope) {
+    case 'all':
+      return { label: '全部数据', tone: 'info' };
+    case 'dept_and_child':
+      return { label: '本部门及下级', tone: 'success' };
+    case 'dept':
+      return { label: '仅本部门', tone: 'success' };
+    case 'custom':
+      return { label: `自定义 (${role.dataScopeDeptIds?.length ?? 0} 部门)`, tone: 'warning' };
+    case 'self':
+    default:
+      return { label: '仅本人', tone: 'muted' };
+  }
+}
 
 type RoleFormValues = z.infer<typeof roleFormSchema>;
 
@@ -49,6 +79,7 @@ function findAncestorIds(nodes: MenuDTO[], targetId: number, trail: number[] = [
 
 export function RolePage() {
   const queryClient = useQueryClient();
+  const { refreshProfile } = useAuth();
   const [draftKeyword, setDraftKeyword] = useState('');
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(1);
@@ -62,8 +93,15 @@ export function RolePage() {
   const [permRole, setPermRole] = useState<RoleDTO | null>(null);
   const [permTree, setPermTree] = useState<MenuDTO[]>([]);
   const [checkedIds, setCheckedIds] = useState<Set<number>>(new Set());
-  const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set([2, 10, 20, 30, 40, 50]));
+  const [expandedIds, setExpandedIds] = useState<Set<number>>(new Set([2, 10, 20, 30, 40, 50, 70, 80]));
   const [permLoading, setPermLoading] = useState(false);
+
+  // Data scope dialog
+  const [scopeRole, setScopeRole] = useState<RoleDTO | null>(null);
+  const [scopeValue, setScopeValue] = useState<DataScope>('dept_and_child');
+  const [scopeDeptIds, setScopeDeptIds] = useState<Set<number>>(new Set());
+  const [scopeDeptTree, setScopeDeptTree] = useState<DeptDTO[]>([]);
+  const [scopeLoading, setScopeLoading] = useState(false);
 
   const form = useForm<RoleFormValues>({
     resolver: zodResolver(roleFormSchema),
@@ -110,10 +148,33 @@ export function RolePage() {
   const savePermsMutation = useMutation({
     mutationFn: ({ roleId, menuIds }: { roleId: number; menuIds: number[] }) =>
       apiRequest('put', `/roles/${roleId}/menus`, { data: { menuIds } }),
-    onSuccess: () => {
+    onSuccess: async () => {
       toast.success('角色菜单权限已保存');
       setPermRole(null);
-      void queryClient.invalidateQueries({ queryKey: ['roles'] });
+      await queryClient.invalidateQueries({ queryKey: ['roles'] });
+      await refreshProfile();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const saveScopeMutation = useMutation({
+    mutationFn: ({
+      roleId,
+      dataScope,
+      deptIds,
+    }: {
+      roleId: number;
+      dataScope: DataScope;
+      deptIds: number[];
+    }) => apiRequest('put', `/roles/${roleId}/data-scope`, { data: { dataScope, deptIds } }),
+    onSuccess: async () => {
+      toast.success('角色数据权限已保存');
+      setScopeRole(null);
+      await queryClient.invalidateQueries({ queryKey: ['roles'] });
+      await queryClient.invalidateQueries({ queryKey: ['users'] });
+      await queryClient.invalidateQueries({ queryKey: ['dept-options'] });
+      await queryClient.invalidateQueries({ queryKey: ['operation-logs'] });
+      await refreshProfile();
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -151,6 +212,29 @@ export function RolePage() {
       setPermRole(null);
     } finally {
       setPermLoading(false);
+    }
+  };
+
+  const openDataScope = async (role: RoleDTO) => {
+    setScopeRole(role);
+    setScopeLoading(true);
+    try {
+      const res = await apiRequest<{
+        roleId: number;
+        roleCode: string;
+        roleName: string;
+        dataScope: DataScope;
+        dataScopeDeptIds: number[];
+        deptTree: DeptDTO[];
+      }>('get', `/roles/${role.id}/data-scope`);
+      setScopeValue(res.data.dataScope);
+      setScopeDeptIds(new Set(res.data.dataScopeDeptIds));
+      setScopeDeptTree(res.data.deptTree);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '加载数据权限配置失败');
+      setScopeRole(null);
+    } finally {
+      setScopeLoading(false);
     }
   };
 
@@ -283,6 +367,15 @@ export function RolePage() {
         ),
       },
       {
+        accessorKey: 'dataScope',
+        header: '数据权限',
+        enableSorting: false,
+        cell: ({ row }) => {
+          const meta = formatScopeLabel(row.original);
+          return <StatusText label={meta.label} tone={meta.tone} />;
+        },
+      },
+      {
         accessorKey: 'menuCount',
         header: '权限节点',
         cell: ({ row }) => (
@@ -336,6 +429,15 @@ export function RolePage() {
                 onClick={() => void openPermissions(row.original)}
               >
                 <KeyRound className="h-3.5 w-3.5" />
+              </AuthButton>
+              <AuthButton
+                permission="system:role:data_scope"
+                variant="ghost"
+                size="icon-sm"
+                title={isSuper ? '查看数据权限' : '配置数据权限'}
+                onClick={() => void openDataScope(row.original)}
+              >
+                <Database className="h-3.5 w-3.5" />
               </AuthButton>
               <AuthButton
                 permission="system:role:update"
@@ -515,6 +617,125 @@ export function RolePage() {
         ) : (
           <div className="rounded-md border border-border p-2 space-y-0.5">
             {renderPermTree(permTree, 0)}
+          </div>
+        )}
+      </Dialog>
+
+      {/* Data Scope Assignment Dialog */}
+      <Dialog
+        open={Boolean(scopeRole)}
+        onOpenChange={(open) => !open && setScopeRole(null)}
+        title={`数据权限范围 · ${scopeRole?.roleName ?? ''}`}
+        description={
+          scopeRole?.roleCode === 'super_admin'
+            ? '超级管理员默认拥有全部数据权限，不可修改。'
+            : '限制该角色可查询和操作的部门/用户/操作日志范围；多角色用户取并集生效。'
+        }
+        maxWidthClass="max-w-lg"
+        footer={
+          <>
+            <Button variant="outline" onClick={() => setScopeRole(null)}>
+              关闭
+            </Button>
+            {scopeRole?.roleCode !== 'super_admin' ? (
+              <Button
+                disabled={saveScopeMutation.isPending || scopeLoading}
+                onClick={() =>
+                  scopeRole &&
+                  saveScopeMutation.mutate({
+                    roleId: scopeRole.id,
+                    dataScope: scopeValue,
+                    deptIds: Array.from(scopeDeptIds),
+                  })
+                }
+              >
+                {saveScopeMutation.isPending ? '保存中...' : '保存范围'}
+              </Button>
+            ) : null}
+          </>
+        }
+      >
+        {scopeLoading ? (
+          <div className="py-10 text-center text-xs text-muted-foreground">正在加载数据权限...</div>
+        ) : (
+          <div className="space-y-4">
+            <div className="space-y-2">
+              {DATA_SCOPE_OPTIONS.map((opt) => {
+                const active = scopeValue === opt.value;
+                const isSuper = scopeRole?.roleCode === 'super_admin';
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    disabled={isSuper}
+                    onClick={() => setScopeValue(opt.value)}
+                    className={cn(
+                      'flex w-full items-start gap-3 rounded-md border px-3 py-2.5 text-left transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-70',
+                      active
+                        ? 'border-primary bg-primary/5'
+                        : 'border-border hover:bg-muted/60',
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border',
+                        active ? 'border-primary' : 'border-muted-foreground/40',
+                      )}
+                    >
+                      {active ? <span className="h-2 w-2 rounded-full bg-primary" /> : null}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-medium text-foreground">{opt.label}</span>
+                      <span className="block text-xs text-muted-foreground">{opt.desc}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {scopeValue === 'custom' && scopeRole?.roleCode !== 'super_admin' ? (
+              <div className="space-y-2">
+                <Label className="text-xs text-muted-foreground">勾选允许访问的部门</Label>
+                <div className="max-h-56 overflow-y-auto rounded-md border border-border p-2 space-y-0.5">
+                  {(() => {
+                    const renderDeptCheckboxes = (nodes: DeptDTO[], depth = 0): React.ReactNode[] =>
+                      nodes.flatMap((node) => {
+                        const padClass = SCOPE_PAD_CLASSES[Math.min(depth, SCOPE_PAD_CLASSES.length - 1)];
+                        const checked = scopeDeptIds.has(node.id);
+                        const row = (
+                          <label
+                            key={node.id}
+                            className={cn(
+                              'flex cursor-pointer items-center gap-2 rounded-md py-1.5 pr-2 text-xs hover:bg-muted/60',
+                              padClass,
+                            )}
+                          >
+                            <Checkbox
+                              checked={checked}
+                              onCheckedChange={(next) => {
+                                setScopeDeptIds((prev) => {
+                                  const copy = new Set(prev);
+                                  if (next) copy.add(node.id);
+                                  else copy.delete(node.id);
+                                  return copy;
+                                });
+                              }}
+                            />
+                            <span className="text-foreground">{node.deptName}</span>
+                            <span className="font-mono text-[11px] text-muted-foreground">
+                              {node.deptCode}
+                            </span>
+                          </label>
+                        );
+                        return node.children?.length
+                          ? [row, ...renderDeptCheckboxes(node.children, depth + 1)]
+                          : [row];
+                      });
+                    return renderDeptCheckboxes(scopeDeptTree);
+                  })()}
+                </div>
+              </div>
+            ) : null}
           </div>
         )}
       </Dialog>
