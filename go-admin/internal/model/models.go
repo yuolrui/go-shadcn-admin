@@ -216,3 +216,21 @@ type UserSession struct {
 
 func (UserSession) TableName() string { return "user_sessions" }
 
+type LoginLog struct {
+	ID        int64     `gorm:"primaryKey;autoIncrement" json:"id"`
+	UserID    *int64    `gorm:"column:user_id;index" json:"userId"`
+	Username  string    `gorm:"column:username;size:50;not null;default:''" json:"username"`
+	Nickname  string    `gorm:"column:nickname;size:60;not null;default:''" json:"nickname"`
+	DeptID    *int64    `gorm:"column:dept_id" json:"deptId"`
+	IP        string    `gorm:"column:ip;size:64;not null;default:'';index" json:"ip"`
+	UserAgent string    `gorm:"column:user_agent;size:512;not null;default:''" json:"userAgent"`
+	Browser   string    `gorm:"column:browser;size:64;not null;default:''" json:"browser"`
+	OS        string    `gorm:"column:os;size:64;not null;default:''" json:"os"`
+	Status    string    `gorm:"column:status;size:20;not null;default:'failed';index" json:"status"`
+	Message   string    `gorm:"column:message;size:255;not null;default:''" json:"message"`
+	CreatedAt time.Time `gorm:"column:created_at;autoCreateTime;index" json:"createdAt"`
+}
+
+func (LoginLog) TableName() string { return "login_logs" }
+
+

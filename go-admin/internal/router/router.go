@@ -133,6 +133,11 @@ func New(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	authed.POST("/sessions/user/:userId/revoke-all", middleware.RequirePermission("system:session:revoke"), h.RevokeUserSessions(jwtMgr))
 	authed.DELETE("/sessions/:jti", middleware.RequirePermission("system:session:revoke"), h.RevokeSession(jwtMgr))
 
+	// Login audit logs (read-only + stats + CSV export)
+	authed.GET("/login-logs/stats", middleware.RequirePermission("system:login_log:list"), h.LoginLogStats)
+	authed.GET("/login-logs/export", middleware.RequirePermission("system:login_log:export"), h.ExportLoginLogsCSV)
+	authed.GET("/login-logs", middleware.RequirePermission("system:login_log:list"), h.ListLoginLogs)
+
 	r.NoRoute(func(c *gin.Context) {
 		response.Fail(c, http.StatusNotFound, "接口不存在")
 	})

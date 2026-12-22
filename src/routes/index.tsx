@@ -8,6 +8,7 @@ import { DictPage } from '@/src/pages/dict';
 import { ForbiddenPage } from '@/src/pages/error/forbidden';
 import { NotFoundPage } from '@/src/pages/error/not-found';
 import { LogPage } from '@/src/pages/log';
+import { LoginLogPage } from '@/src/pages/login-log';
 import { LoginPage } from '@/src/pages/login';
 import { MenuPage } from '@/src/pages/menu';
 import { NoticePage } from '@/src/pages/notice';
@@ -105,6 +106,14 @@ export function AppRoutes() {
           element={
             <RequirePermission permission="system:session:list">
               <SessionPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/system/login-logs"
+          element={
+            <RequirePermission permission="system:login_log:list">
+              <LoginLogPage />
             </RequirePermission>
           }
         />

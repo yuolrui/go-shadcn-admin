@@ -10,7 +10,17 @@ import {
 } from './crypto.ts';
 import { getConfigNumber, getConfigValue, getDb, persistDb } from './store.ts';
 import { buildDeptTree, buildMenuTree, collectDeptDescendantIds, collectDescendantIds } from './tree.ts';
-import type { ConfigRecord, DataScope, DeptRecord, NoticeRecord, RoleRecord, SessionRecord, UserRecord } from './types.ts';
+import type {
+  ConfigRecord,
+  DataScope,
+  DeptRecord,
+  LoginLogRecord,
+  LoginLogStatus,
+  NoticeRecord,
+  RoleRecord,
+  SessionRecord,
+  UserRecord,
+} from './types.ts';
 
 const DATA_SCOPE_LABELS: Record<DataScope, string> = {
   all: '全部数据',
@@ -300,6 +310,7 @@ function inferActionName(method: string, pathStr: string): string {
     return method === 'POST' ? '新增字典项' : method === 'PUT' ? '编辑字典项' : '删除字典项';
   }
   if (pathStr.includes('/logs/export')) return '导出操作日志 CSV';
+  if (pathStr.includes('/login-logs/export')) return '导出登录日志 CSV';
   if (pathStr.startsWith('/api/v1/configs')) {
     return method === 'POST' ? '新增系统配置' : method === 'PUT' ? '更新系统配置' : '删除系统配置';
   }
@@ -363,6 +374,38 @@ function appendOperationLog(
   persistDb(db);
 }
 
+function appendLoginLog(
+  req: Request,
+  status: LoginLogStatus,
+  message: string,
+  username: string,
+  user?: UserRecord | null,
+) {
+  const db = getDb();
+  const ua = String(req.headers['user-agent'] ?? '').slice(0, 300);
+  const { browser, os } = parseUserAgentSummary(ua);
+  db.seq.loginLogs += 1;
+  db.loginLogs.push({
+    id: db.seq.loginLogs,
+    userId: user ? user.id : null,
+    username: user ? user.username : username.slice(0, 50),
+    nickname: user ? user.nickname : '',
+    deptId: user ? (user.deptId ?? null) : null,
+    ip: getClientIp(req),
+    userAgent: ua,
+    browser,
+    os,
+    status,
+    message,
+    createdAt: new Date().toISOString(),
+  });
+  const retentionCap = getConfigNumber('sys.log.retentionCap', 2000, 200, 10000);
+  if (db.loginLogs.length > retentionCap) {
+    db.loginLogs = db.loginLogs.slice(-retentionCap);
+  }
+  persistDb(db);
+}
+
 function operationLogMiddleware(req: Request, res: Response, next: NextFunction) {
   const startedAt = Date.now();
   res.on('finish', () => {
@@ -370,7 +413,8 @@ function operationLogMiddleware(req: Request, res: Response, next: NextFunction)
     const shouldLog =
       ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ||
       fullPath.endsWith('/users/export') ||
-      fullPath.endsWith('/logs/export');
+      fullPath.endsWith('/logs/export') ||
+      fullPath.endsWith('/login-logs/export');
     if (!shouldLog) return;
     appendOperationLog(req, res.statusCode, Date.now() - startedAt);
   });
@@ -667,18 +711,21 @@ export function createApiRouter() {
     const key = `${username.toLowerCase()}|${getClientIp(req)}`;
     const lockInfo = loginFailures.get(key);
     const now = Date.now();
+    const db = getDb();
+    const userCandidate = db.users.find((u) => u.username === username && !u.deletedAt) ?? null;
+
     if (lockInfo && lockInfo.lockedUntil > now) {
       const waitMin = Math.ceil((lockInfo.lockedUntil - now) / 60000);
+      appendLoginLog(req, 'locked', `账号临时锁定中（剩余 ${waitMin} 分钟）`, username, userCandidate);
       sendResponse(res, 429, `密码连续错误次数过多，请 ${waitMin} 分钟后再试`, null);
       return;
     }
 
-    const db = getDb();
     const maxAttempts = getConfigNumber('sys.security.loginMaxAttempts', LOGIN_MAX_ATTEMPTS, 3, 20);
     const lockMinutes = getConfigNumber('sys.security.loginLockMinutes', LOGIN_LOCK_MINUTES, 1, 120);
     const expireHours = getConfigNumber('sys.security.jwtExpireHours', 8, 1, 168);
 
-    const user = db.users.find((u) => u.username === username && !u.deletedAt);
+    const user = userCandidate;
     if (!user || !verifyPassword(password, user.passwordHash)) {
       const nextCount = (lockInfo?.count ?? 0) + 1;
       if (nextCount >= maxAttempts) {
@@ -686,15 +733,30 @@ export function createApiRouter() {
           count: 0,
           lockedUntil: now + lockMinutes * 60_000,
         });
+        appendLoginLog(
+          req,
+          'locked',
+          `连续失败 ${maxAttempts} 次，触发临时锁定 ${lockMinutes} 分钟`,
+          username,
+          user,
+        );
         sendResponse(res, 429, `连续失败 ${maxAttempts} 次，账号已临时锁定 ${lockMinutes} 分钟`, null);
       } else {
         loginFailures.set(key, { count: nextCount, lockedUntil: 0 });
+        appendLoginLog(
+          req,
+          'failed',
+          user ? `密码错误（剩余 ${maxAttempts - nextCount} 次机会）` : '用户名或密码错误（账号不存在）',
+          username,
+          user,
+        );
         sendResponse(res, 401, `用户名或密码错误（剩余 ${maxAttempts - nextCount} 次机会）`, null);
       }
       return;
     }
 
     if (user.status !== 1) {
+      appendLoginLog(req, 'disabled', '账号已被禁用，拒绝登录', username, user);
       sendResponse(res, 403, '该账号已被禁用，请联系管理员', null);
       return;
     }
@@ -725,6 +787,7 @@ export function createApiRouter() {
     if (db.sessions.length > 500) {
       db.sessions = db.sessions.slice(-500);
     }
+    appendLoginLog(req, 'success', '登录成功', user.username, user);
     persistDb(db);
 
     req.logMeta = { action: '账号登录' };
@@ -753,8 +816,9 @@ export function createApiRouter() {
         session.status = 'revoked';
         session.revokedAt = new Date().toISOString();
         session.revokedBy = req.auth.user.username;
-        persistDb(db);
       }
+      appendLoginLog(req, 'logout', '主动退出登录', req.auth.user.username, req.auth.user);
+      persistDb(db);
     }
     sendResponse(res, 200, '已退出登录', null);
   });
@@ -2490,6 +2554,142 @@ export function createApiRouter() {
       persistDb(db);
     }
     sendResponse(res, 200, '会话已强制下线', null);
+  });
+
+  // ==================== LOGIN LOGS (Read-only + Stats + CSV Export) ====================
+  const serializeLoginLog = (log: LoginLogRecord) => {
+    const db = getDb();
+    const user = log.userId !== null ? db.users.find((u) => u.id === log.userId) : undefined;
+    const deptId = user?.deptId ?? log.deptId ?? null;
+    const dept = deptId !== null ? db.depts.find((d) => d.id === deptId && !d.deletedAt) : null;
+    return {
+      id: log.id,
+      userId: log.userId,
+      username: log.username,
+      nickname: user?.nickname || log.nickname,
+      deptId,
+      deptName: dept?.deptName ?? '',
+      ip: log.ip,
+      browser: log.browser,
+      os: log.os,
+      status: log.status,
+      message: log.message,
+      createdAt: log.createdAt,
+    };
+  };
+
+  const getFilteredLoginLogs = (query: Request['query'], auth: AuthContext) => {
+    const db = getDb();
+    const keyword = String(query.keyword ?? '').trim().toLowerCase();
+    const statusFilter = String(query.status ?? '').trim();
+    const startDate = String(query.startDate ?? '').trim();
+    const endDate = String(query.endDate ?? '').trim();
+    const userById = new Map(db.users.map((u) => [u.id, u]));
+
+    return db.loginLogs
+      .filter((log) => {
+        if (!auth.dataScope.isAll) {
+          if (log.userId === null) return false;
+          if (auth.dataScope.includeSelf && log.userId === auth.user.id) {
+            // allowed
+          } else {
+            const actor = userById.get(log.userId);
+            if (!actor || !canAccessUserByScope(auth.dataScope, auth.user.id, actor)) {
+              return false;
+            }
+          }
+        }
+        if (statusFilter && log.status !== statusFilter) return false;
+        if (keyword) {
+          const hit =
+            log.username.toLowerCase().includes(keyword) ||
+            log.nickname.toLowerCase().includes(keyword) ||
+            log.ip.toLowerCase().includes(keyword) ||
+            log.message.toLowerCase().includes(keyword) ||
+            log.browser.toLowerCase().includes(keyword) ||
+            log.os.toLowerCase().includes(keyword);
+          if (!hit) return false;
+        }
+        if (startDate && log.createdAt.slice(0, 10) < startDate) return false;
+        if (endDate && log.createdAt.slice(0, 10) > endDate) return false;
+        return true;
+      })
+      .sort((a, b) => b.id - a.id);
+  };
+
+  router.get('/login-logs/stats', requirePermission('system:login_log:list'), (req, res) => {
+    const scoped = getFilteredLoginLogs({}, req.auth!);
+    const todayKey = new Date().toISOString().slice(0, 10);
+    let todayTotal = 0;
+    let todaySuccess = 0;
+    let todayFailed = 0;
+    let lockedCount = 0;
+    const uniqueIpSet = new Set<string>();
+
+    for (const log of scoped) {
+      if (log.ip) uniqueIpSet.add(log.ip);
+      if (log.status === 'locked') lockedCount += 1;
+      if (log.createdAt.slice(0, 10) === todayKey) {
+        if (log.status !== 'logout') todayTotal += 1;
+        if (log.status === 'success') todaySuccess += 1;
+        if (log.status === 'failed' || log.status === 'locked' || log.status === 'disabled') {
+          todayFailed += 1;
+        }
+      }
+    }
+
+    sendResponse(res, 200, 'success', {
+      todayTotal,
+      todaySuccess,
+      todayFailed,
+      lockedCount,
+      uniqueIps: uniqueIpSet.size,
+    });
+  });
+
+  router.get('/login-logs/export', requirePermission('system:login_log:export'), (req, res) => {
+    const filtered = getFilteredLoginLogs(req.query, req.auth!).map(serializeLoginLog);
+    const statusLabels: Record<LoginLogStatus, string> = {
+      success: '登录成功',
+      failed: '登录失败',
+      locked: '触发锁定',
+      disabled: '账号禁用',
+      logout: '退出登录',
+    };
+    const header = ['ID', '账号', '昵称', '所属部门', '来源 IP', '浏览器', '操作系统', '状态', '说明', '时间'];
+    const lines = [header.map(sanitizeCsvCell).join(',')];
+
+    for (const log of filtered) {
+      lines.push(
+        [
+          log.id,
+          log.username,
+          log.nickname || '-',
+          log.deptName || '-',
+          log.ip,
+          log.browser,
+          log.os,
+          statusLabels[log.status] ?? log.status,
+          log.message,
+          log.createdAt,
+        ]
+          .map(sanitizeCsvCell)
+          .join(','),
+      );
+    }
+
+    const csv = `\uFEFF${lines.join('\r\n')}`;
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="login-logs.csv"');
+    res.status(200).send(csv);
+  });
+
+  router.get('/login-logs', requirePermission('system:login_log:list'), (req, res) => {
+    const { page, pageSize } = parsePagination(req.query);
+    const filtered = getFilteredLoginLogs(req.query, req.auth!);
+    const start = (page - 1) * pageSize;
+    const paged = filtered.slice(start, start + pageSize).map(serializeLoginLog);
+    sendResponse(res, 200, 'success', paged, filtered.length);
   });
 
   // API 404 fallback

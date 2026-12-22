@@ -184,6 +184,23 @@ export interface SessionRecord {
   status: 'active' | 'revoked';
 }
 
+export type LoginLogStatus = 'success' | 'failed' | 'locked' | 'disabled' | 'logout';
+
+export interface LoginLogRecord {
+  id: number;
+  userId: number | null;
+  username: string;
+  nickname: string;
+  deptId: number | null;
+  ip: string;
+  userAgent: string;
+  browser: string;
+  os: string;
+  status: LoginLogStatus;
+  message: string;
+  createdAt: string;
+}
+
 export interface DatabaseState {
   seq: {
     users: number;
@@ -195,6 +212,7 @@ export interface DatabaseState {
     operationLogs: number;
     configs: number;
     notices: number;
+    loginLogs: number;
   };
   users: UserRecord[];
   roles: RoleRecord[];
@@ -209,4 +227,6 @@ export interface DatabaseState {
   notices: NoticeRecord[];
   noticeReads: NoticeReadRecord[];
   sessions: SessionRecord[];
+  loginLogs: LoginLogRecord[];
 }
+

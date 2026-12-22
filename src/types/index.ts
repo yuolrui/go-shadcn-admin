@@ -251,3 +251,29 @@ export interface SessionStatsDTO {
   expiredSessions: number;
 }
 
+export type LoginLogStatus = 'success' | 'failed' | 'locked' | 'disabled' | 'logout';
+
+export interface LoginLogDTO {
+  id: number;
+  userId: number | null;
+  username: string;
+  nickname: string;
+  deptId: number | null;
+  deptName: string;
+  ip: string;
+  browser: string;
+  os: string;
+  status: LoginLogStatus;
+  message: string;
+  createdAt: string;
+}
+
+export interface LoginLogStatsDTO {
+  todayTotal: number;
+  todaySuccess: number;
+  todayFailed: number;
+  lockedCount: number;
+  uniqueIps: number;
+}
+
+

@@ -41,7 +41,15 @@ func (h *Handlers) Login(jwtMgr *jwtutil.Manager) gin.HandlerFunc {
 		username := strings.TrimSpace(req.Username)
 		key := strings.ToLower(username) + "|" + c.ClientIP()
 
+		var user model.User
+		userFound := h.DB.Where("username = ?", username).First(&user).Error == nil
+		var userPtr *model.User
+		if userFound {
+			userPtr = &user
+		}
+
 		if locked, waitMin := h.Limiter.IsLocked(key); locked {
+			h.appendLoginLog(c, "locked", fmt.Sprintf("账号临时锁定中（剩余 %d 分钟）", waitMin), username, userPtr)
 			response.Fail(c, 429, fmt.Sprintf("密码连续错误次数过多，请 %d 分钟后再试", waitMin))
 			return
 		}
@@ -50,18 +58,24 @@ func (h *Handlers) Login(jwtMgr *jwtutil.Manager) gin.HandlerFunc {
 		lockMinutes := h.Cfg.GetInt("sys.security.loginLockMinutes", 10, 1, 120)
 		expireHours := h.Cfg.GetInt("sys.security.jwtExpireHours", 8, 1, 168)
 
-		var user model.User
-		if err := h.DB.Where("username = ?", username).First(&user).Error; err != nil || !hash.VerifyPassword(req.Password, user.Password) {
+		if !userFound || !hash.VerifyPassword(req.Password, user.Password) {
 			locked, remaining := h.Limiter.RecordFailure(key, maxAttempts, lockMinutes)
 			if locked {
+				h.appendLoginLog(c, "locked", fmt.Sprintf("连续失败 %d 次，触发临时锁定 %d 分钟", maxAttempts, lockMinutes), username, userPtr)
 				response.Fail(c, 429, fmt.Sprintf("连续失败 %d 次，账号已临时锁定 %d 分钟", maxAttempts, lockMinutes))
 				return
 			}
+			msg := "用户名或密码错误（账号不存在）"
+			if userFound {
+				msg = fmt.Sprintf("密码错误（剩余 %d 次机会）", remaining)
+			}
+			h.appendLoginLog(c, "failed", msg, username, userPtr)
 			response.Fail(c, 401, fmt.Sprintf("用户名或密码错误（剩余 %d 次机会）", remaining))
 			return
 		}
 
 		if user.Status != 1 {
+			h.appendLoginLog(c, "disabled", "账号已被禁用，拒绝登录", username, userPtr)
 			response.Fail(c, 403, "该账号已被禁用，请联系管理员")
 			return
 		}
@@ -94,6 +108,7 @@ func (h *Handlers) Login(jwtMgr *jwtutil.Manager) gin.HandlerFunc {
 			ExpiresAt:    expiresAt,
 			Status:       "active",
 		}).Error
+		h.appendLoginLog(c, "success", "登录成功", user.Username, userPtr)
 
 		if ctx, err := h.AuthSvc.LoadAuthContext(user.ID); err == nil {
 			ctx.TokenJTI = jti
@@ -123,6 +138,8 @@ func (h *Handlers) Logout(jwtMgr *jwtutil.Manager) gin.HandlerFunc {
 					"revoked_at": now,
 					"revoked_by": auth.User.Username,
 				}).Error
+			userCopy := auth.User
+			h.appendLoginLog(c, "logout", "主动退出登录", auth.User.Username, &userCopy)
 		}
 		response.OK(c, nil)
 	}

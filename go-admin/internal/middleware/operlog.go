@@ -30,6 +30,8 @@ func inferAction(method, path string) string {
 		return "导出用户 CSV"
 	case strings.Contains(path, "/logs/export"):
 		return "导出操作日志 CSV"
+	case strings.Contains(path, "/login-logs/export"):
+		return "导出登录日志 CSV"
 	case strings.Contains(path, "/users") && strings.HasSuffix(path, "/status"):
 		return "切换用户状态"
 	case strings.Contains(path, "/users") && strings.HasSuffix(path, "/roles"):
@@ -97,7 +99,8 @@ func OperationLog(db *gorm.DB, cfgSvc *service.ConfigService) gin.HandlerFunc {
 			method == http.MethodPatch ||
 			method == http.MethodDelete ||
 			strings.HasSuffix(path, "/users/export") ||
-			strings.HasSuffix(path, "/logs/export")
+			strings.HasSuffix(path, "/logs/export") ||
+			strings.HasSuffix(path, "/login-logs/export")
 
 		var params string
 		if shouldLog {

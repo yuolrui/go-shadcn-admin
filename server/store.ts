@@ -7,6 +7,7 @@ import type {
   DeptRecord,
   DictItemRecord,
   DictTypeRecord,
+  LoginLogRecord,
   MenuRecord,
   NoticeReadRecord,
   NoticeRecord,
@@ -519,6 +520,160 @@ function createPhase2SessionMenus(baseTime: string): MenuRecord[] {
       status: 1,
       createdAt: baseTime,
       updatedAt: baseTime,
+    },
+  ];
+}
+
+function createPhase2LoginLogMenus(baseTime: string): MenuRecord[] {
+  return [
+    {
+      id: 110,
+      parentId: 2,
+      name: '登录日志',
+      type: 'menu',
+      path: '/system/login-logs',
+      component: 'pages/login-log',
+      icon: 'ShieldAlert',
+      permissionKey: 'system:login_log:list',
+      sort: 9,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 111,
+      parentId: 110,
+      name: '导出登录日志',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:login_log:export',
+      sort: 1,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+  ];
+}
+
+function createDefaultLoginLogs(): LoginLogRecord[] {
+  return [
+    {
+      id: 1,
+      userId: 1,
+      username: 'admin',
+      nickname: '系统管理员',
+      deptId: 1,
+      ip: '10.24.12.18',
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/131.0.0.0',
+      browser: 'Chrome',
+      os: 'macOS',
+      status: 'success',
+      message: '登录成功',
+      createdAt: daysAgoIso(2, 9, 12),
+    },
+    {
+      id: 2,
+      userId: 4,
+      username: 'zhangwei',
+      nickname: '张伟',
+      deptId: 2,
+      ip: '10.24.12.45',
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Edg/131.0.0.0',
+      browser: 'Edge',
+      os: 'Windows',
+      status: 'success',
+      message: '登录成功',
+      createdAt: daysAgoIso(2, 10, 4),
+    },
+    {
+      id: 3,
+      userId: 8,
+      username: 'sunhao',
+      nickname: '孙浩',
+      deptId: 5,
+      ip: '172.16.8.102',
+      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0',
+      browser: 'Chrome',
+      os: 'Windows',
+      status: 'disabled',
+      message: '账号已被禁用，拒绝登录',
+      createdAt: daysAgoIso(1, 16, 40),
+    },
+    {
+      id: 4,
+      userId: null,
+      username: 'root',
+      nickname: '',
+      deptId: null,
+      ip: '198.51.100.23',
+      userAgent: 'curl/8.6.0',
+      browser: 'cURL',
+      os: '未知系统',
+      status: 'failed',
+      message: '用户名或密码错误（账号不存在）',
+      createdAt: daysAgoIso(1, 21, 15),
+    },
+    {
+      id: 5,
+      userId: null,
+      username: 'root',
+      nickname: '',
+      deptId: null,
+      ip: '198.51.100.23',
+      userAgent: 'curl/8.6.0',
+      browser: 'cURL',
+      os: '未知系统',
+      status: 'locked',
+      message: '连续失败 5 次，触发临时锁定 10 分钟',
+      createdAt: daysAgoIso(1, 21, 16),
+    },
+    {
+      id: 6,
+      userId: 3,
+      username: 'auditor',
+      nickname: '陈建国（审计）',
+      deptId: 8,
+      ip: '10.24.15.88',
+      userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Firefox/133.0',
+      browser: 'Firefox',
+      os: 'Linux',
+      status: 'success',
+      message: '登录成功',
+      createdAt: daysAgoIso(0, 8, 55),
+    },
+    {
+      id: 7,
+      userId: 2,
+      username: 'operator',
+      nickname: '王敏（查看员）',
+      deptId: 7,
+      ip: '192.168.10.31',
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15',
+      browser: 'Safari',
+      os: 'macOS',
+      status: 'failed',
+      message: '用户名或密码错误',
+      createdAt: daysAgoIso(0, 9, 20),
+    },
+    {
+      id: 8,
+      userId: 2,
+      username: 'operator',
+      nickname: '王敏（查看员）',
+      deptId: 7,
+      ip: '192.168.10.31',
+      userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari/605.1.15',
+      browser: 'Safari',
+      os: 'macOS',
+      status: 'success',
+      message: '登录成功',
+      createdAt: daysAgoIso(0, 9, 21),
     },
   ];
 }
@@ -1098,16 +1253,17 @@ function createInitialSeed(): DatabaseState {
     ...createPhase2DeptMenus(baseTime),
     ...createPhase2NoticeMenus(baseTime),
     ...createPhase2SessionMenus(baseTime),
+    ...createPhase2LoginLogMenus(baseTime),
   ];
 
   // Role -> Menu bindings
   const roleMenus: RoleMenuRecord[] = [
     // super_admin gets all menus
     ...menus.map((m) => ({ roleId: 1, menuId: m.id })),
-    // ops_admin: dashboard, users (all except delete), depts (list/create/update), dicts (all), configs (list/update), notices (list/create/update/publish), sessions (list/revoke), logs, profile
-    ...[1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94, 100, 101].map((menuId) => ({ roleId: 2, menuId })),
-    // auditor: dashboard, dicts (read), notices (read), sessions (read), logs (read + export), profile
-    ...[1, 2, 40, 50, 51, 60, 90, 100].map((menuId) => ({ roleId: 3, menuId })),
+    // ops_admin: dashboard, users (all except delete), depts (list/create/update), dicts (all), configs (list/update), notices (list/create/update/publish), sessions (list/revoke), logs, login-logs (read), profile
+    ...[1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94, 100, 101, 110].map((menuId) => ({ roleId: 2, menuId })),
+    // auditor: dashboard, dicts (read), notices (read), sessions (read), logs (read + export), login-logs (read + export), profile
+    ...[1, 2, 40, 50, 51, 60, 90, 100, 110, 111].map((menuId) => ({ roleId: 3, menuId })),
     // user_viewer: dashboard, users (read ONLY), profile — tests RBAC 403 enforcement!
     ...[1, 2, 10, 60].map((menuId) => ({ roleId: 4, menuId })),
   ];
@@ -1245,17 +1401,20 @@ function createInitialSeed(): DatabaseState {
     { noticeId: 2, userId: 1, readAt: daysAgoIso(1, 14, 25) },
   ];
 
+  const loginLogs = createDefaultLoginLogs();
+
   return {
     seq: {
       users: users.length,
       roles: roles.length,
-      menus: 101,
+      menus: 111,
       depts: depts.length,
       dictTypes: dictTypes.length,
       dictItems: dictItems.length,
       operationLogs: operationLogs.length,
       configs: configs.length,
       notices: notices.length,
+      loginLogs: loginLogs.length,
     },
     users,
     roles,
@@ -1270,6 +1429,7 @@ function createInitialSeed(): DatabaseState {
     notices,
     noticeReads,
     sessions: [] as SessionRecord[],
+    loginLogs,
   };
 }
 
@@ -1458,6 +1618,39 @@ function ensurePhase2Migrations(state: DatabaseState): boolean {
       state.roleMenus.push({ roleId: 3, menuId: 100 });
     }
     state.seq.menus = Math.max(state.seq.menus, 101);
+    dirty = true;
+  }
+
+  // Ensure LoginLogs array & LoginLog menu items exist for existing stores
+  if (!Array.isArray(state.loginLogs)) {
+    state.loginLogs = createDefaultLoginLogs();
+    state.seq.loginLogs = state.loginLogs.length;
+    dirty = true;
+  }
+  if (typeof state.seq.loginLogs !== 'number') {
+    state.seq.loginLogs = state.loginLogs.reduce((max, l) => Math.max(max, l.id), 0);
+    dirty = true;
+  }
+  const hasLoginLogMenu = state.menus.some((m) => m.path === '/system/login-logs');
+  if (!hasLoginLogMenu) {
+    const loginLogMenus = createPhase2LoginLogMenus(now);
+    for (const lm of loginLogMenus) {
+      if (!state.menus.some((m) => m.id === lm.id)) {
+        state.menus.push(lm);
+      }
+      if (!state.roleMenus.some((rm) => rm.roleId === 1 && rm.menuId === lm.id)) {
+        state.roleMenus.push({ roleId: 1, menuId: lm.id });
+      }
+    }
+    if (!state.roleMenus.some((rm) => rm.roleId === 2 && rm.menuId === 110)) {
+      state.roleMenus.push({ roleId: 2, menuId: 110 });
+    }
+    for (const mid of [110, 111]) {
+      if (!state.roleMenus.some((rm) => rm.roleId === 3 && rm.menuId === mid)) {
+        state.roleMenus.push({ roleId: 3, menuId: mid });
+      }
+    }
+    state.seq.menus = Math.max(state.seq.menus, 111);
     dirty = true;
   }
 

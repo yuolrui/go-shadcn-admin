@@ -59,4 +59,8 @@
 | 会话 | GET | `/api/v1/sessions` | `system:session:list` | 在线会话分页查询（keyword, status；按数据权限范围过滤） |
 | 会话 | DELETE | `/api/v1/sessions/:jti` | `system:session:revoke` | 强制下线单个会话（校验数据权限与超管保护） |
 | 会话 | POST | `/api/v1/sessions/user/:userId/revoke-all` | `system:session:revoke` | 强退指定账号全部活跃会话（本人操作保留当前会话） |
+| 登录日志 | GET | `/api/v1/login-logs/stats` | `system:login_log:list` | 按数据权限统计今日登录尝试/成功/异常、累计锁定告警及去重 IP 数 |
+| 登录日志 | GET | `/api/v1/login-logs` | `system:login_log:list` | 只读安全审计分页查询（keyword, status, startDate, endDate；按数据权限过滤） |
+| 登录日志 | GET | `/api/v1/login-logs/export` | `system:login_log:export` | 按当前筛选条件与数据权限导出 CSV（UTF-8 BOM，防公式注入） |
+
 
