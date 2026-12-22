@@ -48,3 +48,8 @@
 | 配置 | GET/POST/PUT/DELETE | `/api/v1/configs[/:id]` | `system:config:*` | 系统配置查询、新增、更新、删除（内置参数不可删除） |
 | 日志 | GET | `/api/v1/logs` | `system:log:list` | 只读多条件查询（按数据权限范围过滤，无删除接口，敏感字段脱敏为 `***`） |
 | 日志 | GET | `/api/v1/logs/export` | `system:log:export` | 按当前筛选条件与数据权限范围导出脱敏 CSV（UTF-8 BOM） |
+| 公告 | GET | `/api/v1/notices/inbox` | 登录 | 获取当前用户可见的已发布公告及未读数（按全员/部门及下级过滤） |
+| 公告 | POST | `/api/v1/notices/read-all` | 登录 | 将当前用户可见的已发布公告全部标记为已读 |
+| 公告 | POST | `/api/v1/notices/:id/read` | 登录 | 标记单条可见公告为已读并记录阅读回执 |
+| 公告 | GET/POST/PUT/DELETE | `/api/v1/notices[/:id]` | `system:notice:*` | 公告分页查询、新增、编辑、删除（支持指定部门及下级定向触达与阅读进度统计） |
+| 公告 | PATCH | `/api/v1/notices/:id/status` | `system:notice:publish` | 发布公告或撤回为草稿 |

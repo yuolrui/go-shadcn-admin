@@ -54,6 +54,14 @@ func inferAction(method, path string) string {
 		return crudVerb(method, "字典类型")
 	case strings.HasPrefix(path, "/api/v1/configs"):
 		return crudVerb(method, "系统配置")
+	case strings.Contains(path, "/notices/read-all"):
+		return "全部标记公告已读"
+	case strings.Contains(path, "/notices") && strings.HasSuffix(path, "/read"):
+		return "阅读公告"
+	case strings.Contains(path, "/notices") && strings.HasSuffix(path, "/status"):
+		return "发布/撤回公告"
+	case strings.HasPrefix(path, "/api/v1/notices"):
+		return crudVerb(method, "公告")
 	default:
 		return method + " " + path
 	}

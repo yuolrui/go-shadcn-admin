@@ -91,6 +91,8 @@ func New(cfg *config.Config, db *gorm.DB) *gin.Engine {
 		"system:dept:list",
 		"system:role:list",
 		"system:role:data_scope",
+		"system:notice:create",
+		"system:notice:update",
 	), h.DeptOptions)
 	authed.GET("/depts", middleware.RequirePermission("system:dept:list"), h.ListDepts)
 	authed.POST("/depts", middleware.RequirePermission("system:dept:create"), h.CreateDept)
@@ -112,6 +114,16 @@ func New(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	// Operation logs (read-only + CSV export)
 	authed.GET("/logs/export", middleware.RequirePermission("system:log:export"), h.ExportLogsCSV)
 	authed.GET("/logs", middleware.RequirePermission("system:log:list"), h.ListLogs)
+
+	// Notices & announcements (static /notices/inbox and /notices/read-all before wildcard :id)
+	authed.GET("/notices/inbox", h.InboxNotices)
+	authed.POST("/notices/read-all", h.ReadAllNotices)
+	authed.POST("/notices/:id/read", h.ReadNotice)
+	authed.GET("/notices", middleware.RequirePermission("system:notice:list"), h.ListNotices)
+	authed.POST("/notices", middleware.RequirePermission("system:notice:create"), h.CreateNotice)
+	authed.PUT("/notices/:id", middleware.RequirePermission("system:notice:update"), h.UpdateNotice)
+	authed.PATCH("/notices/:id/status", middleware.RequirePermission("system:notice:publish"), h.ToggleNoticeStatus)
+	authed.DELETE("/notices/:id", middleware.RequirePermission("system:notice:delete"), h.DeleteNotice)
 
 	r.NoRoute(func(c *gin.Context) {
 		response.Fail(c, http.StatusNotFound, "接口不存在")

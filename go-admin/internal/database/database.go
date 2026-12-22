@@ -47,6 +47,9 @@ func Connect(cfg *config.Config, log *zap.Logger) (*gorm.DB, error) {
 		&model.DictItem{},
 		&model.SystemConfig{},
 		&model.OperationLog{},
+		&model.Notice{},
+		&model.NoticeDepartment{},
+		&model.NoticeRead{},
 	); err != nil {
 		return nil, fmt.Errorf("auto migrate: %w", err)
 	}
@@ -133,6 +136,11 @@ func seedIfEmpty(db *gorm.DB, log *zap.Logger) error {
 			{ID: 81, ParentID: 80, Name: "新增部门", Type: "button", PermissionKey: "system:dept:create", Sort: 1, Status: 1},
 			{ID: 82, ParentID: 80, Name: "编辑部门", Type: "button", PermissionKey: "system:dept:update", Sort: 2, Status: 1},
 			{ID: 83, ParentID: 80, Name: "删除部门", Type: "button", PermissionKey: "system:dept:delete", Sort: 3, Status: 1},
+			{ID: 90, ParentID: 2, Name: "通知公告", Type: "menu", Path: "/system/notices", Component: "pages/notice", Icon: "Bell", PermissionKey: "system:notice:list", Sort: 7, Status: 1, KeepAlive: true},
+			{ID: 91, ParentID: 90, Name: "新增公告", Type: "button", PermissionKey: "system:notice:create", Sort: 1, Status: 1},
+			{ID: 92, ParentID: 90, Name: "编辑公告", Type: "button", PermissionKey: "system:notice:update", Sort: 2, Status: 1},
+			{ID: 93, ParentID: 90, Name: "删除公告", Type: "button", PermissionKey: "system:notice:delete", Sort: 3, Status: 1},
+			{ID: 94, ParentID: 90, Name: "发布公告", Type: "button", PermissionKey: "system:notice:publish", Sort: 4, Status: 1},
 		}
 		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&menus).Error; err != nil {
 			return err
@@ -143,10 +151,10 @@ func seedIfEmpty(db *gorm.DB, log *zap.Logger) error {
 		for _, m := range menus {
 			roleMenus = append(roleMenus, model.RoleMenu{RoleID: 1, MenuID: m.ID})
 		}
-		for _, mid := range []int64{1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82} {
+		for _, mid := range []int64{1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94} {
 			roleMenus = append(roleMenus, model.RoleMenu{RoleID: 2, MenuID: mid})
 		}
-		for _, mid := range []int64{1, 2, 40, 50, 51, 60} {
+		for _, mid := range []int64{1, 2, 40, 50, 51, 60, 90} {
 			roleMenus = append(roleMenus, model.RoleMenu{RoleID: 3, MenuID: mid})
 		}
 		for _, mid := range []int64{1, 2, 10, 60} {
@@ -205,6 +213,60 @@ func seedIfEmpty(db *gorm.DB, log *zap.Logger) error {
 		}
 		_ = db.Clauses(clause.OnConflict{DoNothing: true}).Create(&model.UserRole{UserID: 1, RoleID: 1}).Error
 		syncSeq(db, "users")
+	}
+
+	var noticeCount int64
+	db.Model(&model.Notice{}).Count(&noticeCount)
+	if noticeCount == 0 {
+		now := time.Now().UTC()
+		t1 := now.AddDate(0, 0, -2)
+		t2 := now.AddDate(0, 0, -1)
+		notices := []model.Notice{
+			{
+				ID:            1,
+				Title:         "平台已完成组织部门树与数据权限升级",
+				Content:       "各位同事好：\n\n后台管理平台现已上线组织部门树与角色数据权限（all / dept_and_child / dept / self / custom）能力。各角色默认遵循最小权限原则，如需调整请由超级管理员在「角色管理 → 数据权限」中配置并留痕审计。",
+				Type:          "announcement",
+				Level:         "important",
+				TargetType:    "all",
+				Status:        1,
+				PublisherID:   1,
+				PublisherName: "系统管理员",
+				PublishedAt:   &t1,
+			},
+			{
+				ID:            2,
+				Title:         "本周五 23:00 例行数据库维护窗口通知",
+				Content:       "技术研发中心计划于本周五 23:00–23:30 执行 PostgreSQL 索引优化与快照校验。期间后台写操作可能出现短暂延迟，请运维与客户支持团队提前安排业务操作窗口。",
+				Type:          "alert",
+				Level:         "urgent",
+				TargetType:    "dept",
+				Status:        1,
+				PublisherID:   1,
+				PublisherName: "系统管理员",
+				PublishedAt:   &t2,
+			},
+			{
+				ID:            3,
+				Title:         "季度账号安全合规与弱口令复查提醒",
+				Content:       "根据安全合规要求，请各部门负责人在本月底前核查本部门成员账号启用状态，及时冻结离职或外包到期账号，并确认密码长度不低于系统安全策略要求。",
+				Type:          "notice",
+				Level:         "normal",
+				TargetType:    "all",
+				Status:        1,
+				PublisherID:   1,
+				PublisherName: "系统管理员",
+				PublishedAt:   &now,
+			},
+		}
+		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&notices).Error; err != nil {
+			return err
+		}
+		_ = db.Clauses(clause.OnConflict{DoNothing: true}).Create(&[]model.NoticeDepartment{
+			{NoticeID: 2, DeptID: 2},
+			{NoticeID: 2, DeptID: 6},
+		}).Error
+		syncSeq(db, "notices")
 	}
 
 	return nil

@@ -15,6 +15,7 @@ import {
 import { toast } from 'sonner';
 import { CommandPalette } from '@/src/components/business/command-palette';
 import { MenuIcon } from '@/src/components/business/icon-map';
+import { NoticeBell } from '@/src/components/business/notice-bell';
 import { ThemeSwitcher } from '@/src/components/business/theme-switcher';
 import { Button } from '@/src/components/ui/button';
 import { useSiteConfig } from '@/src/hooks/use-site-config';
@@ -349,6 +350,7 @@ export function DefaultLayout() {
               <Search className="h-4 w-4" />
             </Button>
 
+            <NoticeBell />
             <ThemeSwitcher />
 
             <div className="relative">

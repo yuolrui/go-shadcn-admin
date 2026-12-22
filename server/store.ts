@@ -8,6 +8,8 @@ import type {
   DictItemRecord,
   DictTypeRecord,
   MenuRecord,
+  NoticeReadRecord,
+  NoticeRecord,
   OperationLogRecord,
   RoleMenuRecord,
   RoleRecord,
@@ -394,6 +396,164 @@ function createPhase2DeptMenus(baseTime: string): MenuRecord[] {
       status: 1,
       createdAt: baseTime,
       updatedAt: baseTime,
+    },
+  ];
+}
+
+function createPhase2NoticeMenus(baseTime: string): MenuRecord[] {
+  return [
+    {
+      id: 90,
+      parentId: 2,
+      name: '通知公告',
+      type: 'menu',
+      path: '/system/notices',
+      component: 'pages/notice',
+      icon: 'Bell',
+      permissionKey: 'system:notice:list',
+      sort: 7,
+      hidden: false,
+      keepAlive: true,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 91,
+      parentId: 90,
+      name: '新增公告',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:notice:create',
+      sort: 1,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 92,
+      parentId: 90,
+      name: '编辑公告',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:notice:update',
+      sort: 2,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 93,
+      parentId: 90,
+      name: '删除公告',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:notice:delete',
+      sort: 3,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 94,
+      parentId: 90,
+      name: '发布公告',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:notice:publish',
+      sort: 4,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+  ];
+}
+
+function createDefaultNotices(): NoticeRecord[] {
+  return [
+    {
+      id: 1,
+      title: '平台已完成组织部门树与数据权限升级',
+      content:
+        '各位同事好：\n\n后台管理平台现已上线组织部门树与角色数据权限（all / dept_and_child / dept / self / custom）能力。各角色默认遵循最小权限原则，如需调整请由超级管理员在「角色管理 → 数据权限」中配置并留痕审计。',
+      type: 'announcement',
+      level: 'important',
+      targetType: 'all',
+      targetDeptIds: [],
+      status: 1,
+      publisherId: 1,
+      publisherName: '系统管理员',
+      publishedAt: daysAgoIso(2, 9, 0),
+      createdAt: daysAgoIso(2, 8, 30),
+      updatedAt: daysAgoIso(2, 9, 0),
+      deletedAt: null,
+    },
+    {
+      id: 2,
+      title: '本周五 23:00 例行数据库维护窗口通知',
+      content:
+        '技术研发中心计划于本周五 23:00–23:30 执行 PostgreSQL 索引优化与快照校验。期间后台写操作可能出现短暂延迟，请运维与客户支持团队提前安排业务操作窗口。',
+      type: 'alert',
+      level: 'urgent',
+      targetType: 'dept',
+      targetDeptIds: [2, 6],
+      status: 1,
+      publisherId: 1,
+      publisherName: '系统管理员',
+      publishedAt: daysAgoIso(1, 14, 20),
+      createdAt: daysAgoIso(1, 14, 0),
+      updatedAt: daysAgoIso(1, 14, 20),
+      deletedAt: null,
+    },
+    {
+      id: 3,
+      title: '季度账号安全合规与弱口令复查提醒',
+      content:
+        '根据安全合规要求，请各部门负责人在本月底前核查本部门成员账号启用状态，及时冻结离职或外包到期账号，并确认密码长度不低于系统安全策略要求（默认 6 位，可于系统配置中调高）。',
+      type: 'notice',
+      level: 'normal',
+      targetType: 'all',
+      targetDeptIds: [],
+      status: 1,
+      publisherId: 1,
+      publisherName: '系统管理员',
+      publishedAt: daysAgoIso(0, 8, 30),
+      createdAt: daysAgoIso(0, 8, 10),
+      updatedAt: daysAgoIso(0, 8, 30),
+      deletedAt: null,
+    },
+    {
+      id: 4,
+      title: '【草稿】Q1 审计报告导出模板规范',
+      content:
+        '拟统一操作日志 CSV 导出字段与留存周期规范，待合规与审计部评审通过后正式发布。',
+      type: 'notice',
+      level: 'normal',
+      targetType: 'dept',
+      targetDeptIds: [8],
+      status: 0,
+      publisherId: 1,
+      publisherName: '系统管理员',
+      publishedAt: null,
+      createdAt: daysAgoIso(0, 10, 0),
+      updatedAt: daysAgoIso(0, 10, 0),
+      deletedAt: null,
     },
   ];
 }
@@ -895,19 +1055,20 @@ function createInitialSeed(): DatabaseState {
       createdAt: baseTime,
       updatedAt: baseTime,
     },
-    // System Configs & Departments (Phase 2)
+    // System Configs, Departments & Notices (Phase 2)
     ...createPhase2ConfigMenus(baseTime),
     ...createPhase2DeptMenus(baseTime),
+    ...createPhase2NoticeMenus(baseTime),
   ];
 
   // Role -> Menu bindings
   const roleMenus: RoleMenuRecord[] = [
     // super_admin gets all menus
     ...menus.map((m) => ({ roleId: 1, menuId: m.id })),
-    // ops_admin: dashboard, users (all except delete), depts (list/create/update), dicts (all), configs (list/update), logs, profile
-    ...[1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82].map((menuId) => ({ roleId: 2, menuId })),
-    // auditor: dashboard, dicts (read), logs (read + export), profile
-    ...[1, 2, 40, 50, 51, 60].map((menuId) => ({ roleId: 3, menuId })),
+    // ops_admin: dashboard, users (all except delete), depts (list/create/update), dicts (all), configs (list/update), notices (list/create/update/publish), logs, profile
+    ...[1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94].map((menuId) => ({ roleId: 2, menuId })),
+    // auditor: dashboard, dicts (read), notices (read), logs (read + export), profile
+    ...[1, 2, 40, 50, 51, 60, 90].map((menuId) => ({ roleId: 3, menuId })),
     // user_viewer: dashboard, users (read ONLY), profile — tests RBAC 403 enforcement!
     ...[1, 2, 10, 60].map((menuId) => ({ roleId: 4, menuId })),
   ];
@@ -1037,17 +1198,25 @@ function createInitialSeed(): DatabaseState {
 
   const configs = createDefaultConfigs(baseTime);
   const depts = createDefaultDepts(baseTime);
+  const notices = createDefaultNotices();
+  const noticeReads: NoticeReadRecord[] = [
+    { noticeId: 1, userId: 1, readAt: daysAgoIso(2, 9, 5) },
+    { noticeId: 1, userId: 2, readAt: daysAgoIso(2, 10, 12) },
+    { noticeId: 1, userId: 3, readAt: daysAgoIso(1, 11, 0) },
+    { noticeId: 2, userId: 1, readAt: daysAgoIso(1, 14, 25) },
+  ];
 
   return {
     seq: {
       users: users.length,
       roles: roles.length,
-      menus: 83,
+      menus: 94,
       depts: depts.length,
       dictTypes: dictTypes.length,
       dictItems: dictItems.length,
       operationLogs: operationLogs.length,
       configs: configs.length,
+      notices: notices.length,
     },
     users,
     roles,
@@ -1059,6 +1228,8 @@ function createInitialSeed(): DatabaseState {
     dictItems,
     operationLogs,
     configs,
+    notices,
+    noticeReads,
   };
 }
 
@@ -1177,6 +1348,48 @@ function ensurePhase2Migrations(state: DatabaseState): boolean {
       state.roleMenus.push({ roleId: 1, menuId: 25 });
     }
     state.seq.menus = Math.max(state.seq.menus, 83);
+    dirty = true;
+  }
+
+  // Ensure Notices & NoticeReads exist for existing stores
+  if (!Array.isArray(state.notices)) {
+    state.notices = createDefaultNotices();
+    state.seq.notices = state.notices.length;
+    dirty = true;
+  }
+  if (typeof state.seq.notices !== 'number') {
+    state.seq.notices = state.notices.reduce((max, n) => Math.max(max, n.id), 0);
+    dirty = true;
+  }
+  if (!Array.isArray(state.noticeReads)) {
+    state.noticeReads = [
+      { noticeId: 1, userId: 1, readAt: now },
+      { noticeId: 2, userId: 1, readAt: now },
+    ];
+    dirty = true;
+  }
+
+  // Ensure Notice menu items exist for existing stores
+  const hasNoticeMenu = state.menus.some((m) => m.path === '/system/notices');
+  if (!hasNoticeMenu) {
+    const noticeMenus = createPhase2NoticeMenus(now);
+    for (const nm of noticeMenus) {
+      if (!state.menus.some((m) => m.id === nm.id)) {
+        state.menus.push(nm);
+      }
+      if (!state.roleMenus.some((rm) => rm.roleId === 1 && rm.menuId === nm.id)) {
+        state.roleMenus.push({ roleId: 1, menuId: nm.id });
+      }
+    }
+    for (const mid of [90, 91, 92, 94]) {
+      if (!state.roleMenus.some((rm) => rm.roleId === 2 && rm.menuId === mid)) {
+        state.roleMenus.push({ roleId: 2, menuId: mid });
+      }
+    }
+    if (!state.roleMenus.some((rm) => rm.roleId === 3 && rm.menuId === 90)) {
+      state.roleMenus.push({ roleId: 3, menuId: 90 });
+    }
+    state.seq.menus = Math.max(state.seq.menus, 94);
     dirty = true;
   }
 

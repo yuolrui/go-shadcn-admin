@@ -191,3 +191,33 @@ export interface PublicSiteConfigDTO {
   defaultRange: '7d' | '30d';
   passwordMinLength: number;
 }
+
+export type NoticeType = 'notice' | 'announcement' | 'alert';
+export type NoticeLevel = 'normal' | 'important' | 'urgent';
+export type NoticeTargetType = 'all' | 'dept';
+
+export interface NoticeDTO {
+  id: number;
+  title: string;
+  content: string;
+  type: NoticeType;
+  level: NoticeLevel;
+  targetType: NoticeTargetType;
+  targetDeptIds: number[];
+  targetDeptNames: string[];
+  status: number;
+  publisherId: number;
+  publisherName: string;
+  publishedAt: string | null;
+  readCount: number;
+  totalCount: number;
+  isRead: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface NoticeInboxDTO {
+  unreadCount: number;
+  total: number;
+  items: NoticeDTO[];
+}

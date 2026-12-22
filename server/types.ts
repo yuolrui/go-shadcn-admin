@@ -137,6 +137,33 @@ export interface ConfigRecord {
   updatedAt: string;
 }
 
+export type NoticeType = 'notice' | 'announcement' | 'alert';
+export type NoticeLevel = 'normal' | 'important' | 'urgent';
+export type NoticeTargetType = 'all' | 'dept';
+
+export interface NoticeRecord {
+  id: number;
+  title: string;
+  content: string;
+  type: NoticeType;
+  level: NoticeLevel;
+  targetType: NoticeTargetType;
+  targetDeptIds: number[];
+  status: number; // 1 published, 0 draft
+  publisherId: number;
+  publisherName: string;
+  publishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+}
+
+export interface NoticeReadRecord {
+  noticeId: number;
+  userId: number;
+  readAt: string;
+}
+
 export interface DatabaseState {
   seq: {
     users: number;
@@ -147,6 +174,7 @@ export interface DatabaseState {
     dictItems: number;
     operationLogs: number;
     configs: number;
+    notices: number;
   };
   users: UserRecord[];
   roles: RoleRecord[];
@@ -158,4 +186,6 @@ export interface DatabaseState {
   dictItems: DictItemRecord[];
   operationLogs: OperationLogRecord[];
   configs: ConfigRecord[];
+  notices: NoticeRecord[];
+  noticeReads: NoticeReadRecord[];
 }

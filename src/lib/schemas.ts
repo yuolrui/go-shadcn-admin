@@ -137,3 +137,13 @@ export const deptFormSchema = z.object({
   status: z.enum(['0', '1']),
   remark: z.string().trim().max(200),
 });
+
+export const noticeFormSchema = z.object({
+  title: z.string().trim().min(2, '标题至少 2 个字符').max(120, '标题最多 120 个字符'),
+  content: z.string().trim().min(1, '请输入公告内容').max(5000, '内容最多 5000 字'),
+  type: z.enum(['notice', 'announcement', 'alert']),
+  level: z.enum(['normal', 'important', 'urgent']),
+  targetType: z.enum(['all', 'dept']),
+  targetDeptIds: z.array(z.number()),
+  status: z.enum(['0', '1']),
+});

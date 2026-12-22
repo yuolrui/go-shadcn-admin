@@ -162,3 +162,36 @@ type OperationLog struct {
 }
 
 func (OperationLog) TableName() string { return "operation_logs" }
+
+type Notice struct {
+	ID            int64          `gorm:"primaryKey;autoIncrement" json:"id"`
+	Title         string         `gorm:"column:title;size:120;not null" json:"title"`
+	Content       string         `gorm:"column:content;type:text;not null" json:"content"`
+	Type          string         `gorm:"column:type;size:20;not null;default:'notice'" json:"type"`
+	Level         string         `gorm:"column:level;size:20;not null;default:'normal'" json:"level"`
+	TargetType    string         `gorm:"column:target_type;size:16;not null;default:'all'" json:"targetType"`
+	Status        int16          `gorm:"column:status;not null;default:0;index" json:"status"`
+	PublisherID   int64          `gorm:"column:publisher_id;not null;default:0" json:"publisherId"`
+	PublisherName string         `gorm:"column:publisher_name;size:60;not null;default:''" json:"publisherName"`
+	PublishedAt   *time.Time     `gorm:"column:published_at;index" json:"publishedAt"`
+	CreatedAt     time.Time      `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
+	UpdatedAt     time.Time      `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
+	DeletedAt     gorm.DeletedAt `gorm:"column:deleted_at;index" json:"-"`
+}
+
+func (Notice) TableName() string { return "notices" }
+
+type NoticeDepartment struct {
+	NoticeID int64 `gorm:"column:notice_id;primaryKey" json:"noticeId"`
+	DeptID   int64 `gorm:"column:dept_id;primaryKey;index" json:"deptId"`
+}
+
+func (NoticeDepartment) TableName() string { return "notice_departments" }
+
+type NoticeRead struct {
+	NoticeID int64     `gorm:"column:notice_id;primaryKey" json:"noticeId"`
+	UserID   int64     `gorm:"column:user_id;primaryKey;index" json:"userId"`
+	ReadAt   time.Time `gorm:"column:read_at;autoCreateTime" json:"readAt"`
+}
+
+func (NoticeRead) TableName() string { return "notice_reads" }

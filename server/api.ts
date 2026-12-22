@@ -10,7 +10,7 @@ import {
 } from './crypto.ts';
 import { getConfigNumber, getConfigValue, getDb, persistDb } from './store.ts';
 import { buildDeptTree, buildMenuTree, collectDeptDescendantIds, collectDescendantIds } from './tree.ts';
-import type { ConfigRecord, DataScope, DeptRecord, RoleRecord, UserRecord } from './types.ts';
+import type { ConfigRecord, DataScope, DeptRecord, NoticeRecord, RoleRecord, UserRecord } from './types.ts';
 
 const DATA_SCOPE_LABELS: Record<DataScope, string> = {
   all: '全部数据',
@@ -262,6 +262,12 @@ function inferActionName(method: string, pathStr: string): string {
   if (pathStr.startsWith('/api/v1/configs')) {
     return method === 'POST' ? '新增系统配置' : method === 'PUT' ? '更新系统配置' : '删除系统配置';
   }
+  if (pathStr.includes('/notices/read-all')) return '全部标记公告已读';
+  if (pathStr.includes('/notices') && pathStr.endsWith('/read')) return '阅读公告';
+  if (pathStr.includes('/notices') && pathStr.endsWith('/status')) return '发布/撤回公告';
+  if (pathStr.startsWith('/api/v1/notices')) {
+    return method === 'POST' ? '新增公告' : method === 'PUT' ? '编辑公告' : '删除公告';
+  }
   if (pathStr.startsWith('/api/v1/dicts')) {
     return method === 'POST' ? '新增字典类型' : method === 'PUT' ? '编辑字典类型' : '删除字典类型';
   }
@@ -501,6 +507,16 @@ const configSchema = z.object({
   group: z.enum(['site', 'security', 'system']).default('system'),
   valueType: z.enum(['string', 'number', 'boolean', 'select']).default('string'),
   remark: z.string().trim().max(200).optional().default(''),
+});
+
+const noticeSchema = z.object({
+  title: z.string().trim().min(2, '标题至少 2 个字符').max(120, '标题最多 120 个字符'),
+  content: z.string().trim().min(1, '请输入公告内容').max(5000, '内容最多 5000 字'),
+  type: z.enum(['notice', 'announcement', 'alert']).default('notice'),
+  level: z.enum(['normal', 'important', 'urgent']).default('normal'),
+  targetType: z.enum(['all', 'dept']).default('all'),
+  targetDeptIds: z.array(z.number().int().positive()).optional().default([]),
+  status: z.union([z.literal(0), z.literal(1)]).optional().default(0),
 });
 
 function validatePasswordPolicy(password: string): string | null {
@@ -1481,7 +1497,9 @@ export function createApiRouter() {
       !req.auth!.permissions.includes('system:user:list') &&
       !req.auth!.permissions.includes('system:dept:list') &&
       !req.auth!.permissions.includes('system:role:list') &&
-      !req.auth!.permissions.includes('system:role:data_scope')
+      !req.auth!.permissions.includes('system:role:data_scope') &&
+      !req.auth!.permissions.includes('system:notice:create') &&
+      !req.auth!.permissions.includes('system:notice:update')
     ) {
       sendResponse(res, 403, '权限不足', null);
       return;
@@ -1932,6 +1950,271 @@ export function createApiRouter() {
     const start = (page - 1) * pageSize;
     const paged = filtered.slice(start, start + pageSize);
     sendResponse(res, 200, 'success', paged, filtered.length);
+  });
+
+  // ==================== NOTICES & ANNOUNCEMENTS ====================
+  const getNoticeExpandedDeptIds = (notice: NoticeRecord): Set<number> => {
+    const db = getDb();
+    const expanded = new Set<number>();
+    for (const rootId of notice.targetDeptIds ?? []) {
+      for (const id of collectDeptDescendantIds(db.depts, rootId)) {
+        expanded.add(id);
+      }
+    }
+    return expanded;
+  };
+
+  const canUserSeeNotice = (notice: NoticeRecord, auth: AuthContext): boolean => {
+    if (notice.deletedAt || notice.status !== 1) return false;
+    if (auth.isSuperAdmin || notice.targetType === 'all') return true;
+    if (auth.user.deptId === null) return false;
+    const expanded = getNoticeExpandedDeptIds(notice);
+    return expanded.has(auth.user.deptId);
+  };
+
+  const serializeNotice = (notice: NoticeRecord, viewerId: number) => {
+    const db = getDb();
+    const deptNameMap = new Map(db.depts.filter((d) => !d.deletedAt).map((d) => [d.id, d.deptName]));
+    const activeUsers = db.users.filter((u) => !u.deletedAt && u.status === 1);
+    const expanded = notice.targetType === 'dept' ? getNoticeExpandedDeptIds(notice) : null;
+    const audienceUserIds = new Set(
+      activeUsers
+        .filter((u) => notice.targetType === 'all' || (u.deptId !== null && expanded!.has(u.deptId)))
+        .map((u) => u.id),
+    );
+    const readsForNotice = db.noticeReads.filter((r) => r.noticeId === notice.id);
+    const readCount = readsForNotice.filter((r) => audienceUserIds.has(r.userId)).length;
+    const isRead = readsForNotice.some((r) => r.userId === viewerId);
+
+    return {
+      id: notice.id,
+      title: notice.title,
+      content: notice.content,
+      type: notice.type,
+      level: notice.level,
+      targetType: notice.targetType,
+      targetDeptIds: notice.targetDeptIds ?? [],
+      targetDeptNames: (notice.targetDeptIds ?? [])
+        .map((id) => deptNameMap.get(id))
+        .filter((v): v is string => Boolean(v)),
+      status: notice.status,
+      publisherId: notice.publisherId,
+      publisherName: notice.publisherName,
+      publishedAt: notice.publishedAt,
+      readCount,
+      totalCount: audienceUserIds.size,
+      isRead,
+      createdAt: notice.createdAt,
+      updatedAt: notice.updatedAt,
+    };
+  };
+
+  router.get('/notices/inbox', (req, res) => {
+    const db = getDb();
+    const auth = req.auth!;
+    const limit = Math.min(50, Math.max(1, Number.parseInt(String(req.query.limit ?? '20'), 10) || 20));
+    const visible = db.notices
+      .filter((n) => canUserSeeNotice(n, auth))
+      .sort((a, b) => (b.publishedAt ?? b.createdAt).localeCompare(a.publishedAt ?? a.createdAt) || b.id - a.id);
+
+    const readSet = new Set(
+      db.noticeReads.filter((r) => r.userId === auth.user.id).map((r) => r.noticeId),
+    );
+    const unreadCount = visible.filter((n) => !readSet.has(n.id)).length;
+    const items = visible.slice(0, limit).map((n) => serializeNotice(n, auth.user.id));
+
+    sendResponse(res, 200, 'success', {
+      unreadCount,
+      total: visible.length,
+      items,
+    });
+  });
+
+  router.post('/notices/read-all', (req, res) => {
+    const db = getDb();
+    const auth = req.auth!;
+    const visible = db.notices.filter((n) => canUserSeeNotice(n, auth));
+    const readSet = new Set(
+      db.noticeReads.filter((r) => r.userId === auth.user.id).map((r) => r.noticeId),
+    );
+    const now = new Date().toISOString();
+    let added = 0;
+    for (const notice of visible) {
+      if (!readSet.has(notice.id)) {
+        db.noticeReads.push({ noticeId: notice.id, userId: auth.user.id, readAt: now });
+        added += 1;
+      }
+    }
+    if (added > 0) persistDb(db);
+    sendResponse(res, 200, '已全部标为已读', { markedCount: added });
+  });
+
+  router.post('/notices/:id/read', (req, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const auth = req.auth!;
+    const notice = db.notices.find((n) => n.id === id && !n.deletedAt);
+    if (!notice || !canUserSeeNotice(notice, auth)) {
+      sendResponse(res, 404, '公告不存在或无权查看', null);
+      return;
+    }
+    const exists = db.noticeReads.some((r) => r.noticeId === id && r.userId === auth.user.id);
+    if (!exists) {
+      db.noticeReads.push({ noticeId: id, userId: auth.user.id, readAt: new Date().toISOString() });
+      persistDb(db);
+    }
+    sendResponse(res, 200, '已标记为已读', serializeNotice(notice, auth.user.id));
+  });
+
+  router.get('/notices', requirePermission('system:notice:list'), (req, res) => {
+    const db = getDb();
+    const { page, pageSize } = parsePagination(req.query);
+    const keyword = String(req.query.keyword ?? '').trim().toLowerCase();
+    const typeFilter = String(req.query.type ?? '').trim();
+    const levelFilter = String(req.query.level ?? '').trim();
+    const statusFilter = String(req.query.status ?? '').trim();
+
+    const filtered = db.notices
+      .filter((n) => !n.deletedAt)
+      .filter((n) => {
+        if (keyword && !n.title.toLowerCase().includes(keyword) && !n.content.toLowerCase().includes(keyword)) {
+          return false;
+        }
+        if (typeFilter && n.type !== typeFilter) return false;
+        if (levelFilter && n.level !== levelFilter) return false;
+        if ((statusFilter === '0' || statusFilter === '1') && String(n.status) !== statusFilter) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.id - a.id);
+
+    const start = (page - 1) * pageSize;
+    const paged = filtered.slice(start, start + pageSize).map((n) => serializeNotice(n, req.auth!.user.id));
+    sendResponse(res, 200, 'success', paged, filtered.length);
+  });
+
+  router.post('/notices', requirePermission('system:notice:create'), (req, res) => {
+    const parsed = noticeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const db = getDb();
+    const activeDeptIds = new Set(db.depts.filter((d) => !d.deletedAt).map((d) => d.id));
+    const validDeptIds =
+      parsed.data.targetType === 'dept'
+        ? Array.from(new Set(parsed.data.targetDeptIds)).filter((did) => activeDeptIds.has(did))
+        : [];
+    if (parsed.data.targetType === 'dept' && validDeptIds.length === 0) {
+      sendResponse(res, 400, '指定部门发布时至少需选择一个有效部门', null);
+      return;
+    }
+
+    const canPublish = req.auth!.isSuperAdmin || req.auth!.permissions.includes('system:notice:publish');
+    const finalStatus = parsed.data.status === 1 && canPublish ? 1 : 0;
+    const now = new Date().toISOString();
+
+    db.seq.notices += 1;
+    const created: NoticeRecord = {
+      id: db.seq.notices,
+      title: parsed.data.title,
+      content: parsed.data.content,
+      type: parsed.data.type,
+      level: parsed.data.level,
+      targetType: parsed.data.targetType,
+      targetDeptIds: validDeptIds,
+      status: finalStatus,
+      publisherId: req.auth!.user.id,
+      publisherName: req.auth!.user.nickname || req.auth!.user.username,
+      publishedAt: finalStatus === 1 ? now : null,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    };
+    db.notices.push(created);
+    persistDb(db);
+    sendResponse(res, 200, finalStatus === 1 ? '公告已发布' : '公告草稿已保存', serializeNotice(created, req.auth!.user.id));
+  });
+
+  router.put('/notices/:id', requirePermission('system:notice:update'), (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = noticeSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const db = getDb();
+    const notice = db.notices.find((n) => n.id === id && !n.deletedAt);
+    if (!notice) {
+      sendResponse(res, 404, '公告不存在', null);
+      return;
+    }
+    const activeDeptIds = new Set(db.depts.filter((d) => !d.deletedAt).map((d) => d.id));
+    const validDeptIds =
+      parsed.data.targetType === 'dept'
+        ? Array.from(new Set(parsed.data.targetDeptIds)).filter((did) => activeDeptIds.has(did))
+        : [];
+    if (parsed.data.targetType === 'dept' && validDeptIds.length === 0) {
+      sendResponse(res, 400, '指定部门发布时至少需选择一个有效部门', null);
+      return;
+    }
+
+    const now = new Date().toISOString();
+    notice.title = parsed.data.title;
+    notice.content = parsed.data.content;
+    notice.type = parsed.data.type;
+    notice.level = parsed.data.level;
+    notice.targetType = parsed.data.targetType;
+    notice.targetDeptIds = validDeptIds;
+    notice.updatedAt = now;
+    persistDb(db);
+    sendResponse(res, 200, '公告已更新', serializeNotice(notice, req.auth!.user.id));
+  });
+
+  router.patch('/notices/:id/status', requirePermission('system:notice:publish'), (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = z.object({ status: z.union([z.literal(0), z.literal(1)]) }).safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, '状态参数不合法', null);
+      return;
+    }
+    const db = getDb();
+    const notice = db.notices.find((n) => n.id === id && !n.deletedAt);
+    if (!notice) {
+      sendResponse(res, 404, '公告不存在', null);
+      return;
+    }
+    const now = new Date().toISOString();
+    notice.status = parsed.data.status;
+    if (notice.status === 1) {
+      notice.publishedAt = now;
+      notice.publisherId = req.auth!.user.id;
+      notice.publisherName = req.auth!.user.nickname || req.auth!.user.username;
+    }
+    notice.updatedAt = now;
+    persistDb(db);
+    sendResponse(
+      res,
+      200,
+      notice.status === 1 ? '公告已发布' : '公告已撤回为草稿',
+      serializeNotice(notice, req.auth!.user.id),
+    );
+  });
+
+  router.delete('/notices/:id', requirePermission('system:notice:delete'), (req, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const notice = db.notices.find((n) => n.id === id && !n.deletedAt);
+    if (!notice) {
+      sendResponse(res, 404, '公告不存在', null);
+      return;
+    }
+    notice.deletedAt = new Date().toISOString();
+    notice.updatedAt = notice.deletedAt;
+    db.noticeReads = db.noticeReads.filter((r) => r.noticeId !== id);
+    persistDb(db);
+    sendResponse(res, 200, '公告已删除', null);
   });
 
   // API 404 fallback

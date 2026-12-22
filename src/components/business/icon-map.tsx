@@ -1,4 +1,5 @@
 import {
+  Bell,
   BookMarked,
   Building2,
   Circle,
@@ -23,6 +24,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   BookMarked,
   ScrollText,
   SlidersHorizontal,
+  Bell,
   UserCircle,
 };
 

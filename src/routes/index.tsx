@@ -10,6 +10,7 @@ import { NotFoundPage } from '@/src/pages/error/not-found';
 import { LogPage } from '@/src/pages/log';
 import { LoginPage } from '@/src/pages/login';
 import { MenuPage } from '@/src/pages/menu';
+import { NoticePage } from '@/src/pages/notice';
 import { ProfilePage } from '@/src/pages/profile';
 import { RolePage } from '@/src/pages/role';
 import { UserPage } from '@/src/pages/user';
@@ -87,6 +88,14 @@ export function AppRoutes() {
           element={
             <RequirePermission permission="system:config:list">
               <ConfigPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/system/notices"
+          element={
+            <RequirePermission permission="system:notice:list">
+              <NoticePage />
             </RequirePermission>
           }
         />
