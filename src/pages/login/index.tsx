@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff, Moon, Shield, Sun } from 'lucide-react';
+import { Eye, EyeOff, Shield } from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { ThemeSwitcher } from '@/src/components/business/theme-switcher';
 import { Button } from '@/src/components/ui/button';
 import { Input } from '@/src/components/ui/input';
 import { Label } from '@/src/components/ui/label';
@@ -22,7 +23,7 @@ const DEMO_ACCOUNTS = [
 
 export function LoginPage() {
   const { login, isLoading } = useAuth();
-  const { resolvedTheme, toggleTheme } = useTheme();
+  const { brandSurfaceColor, primaryColor } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
   const [showPassword, setShowPassword] = useState(false);
@@ -61,10 +62,25 @@ export function LoginPage() {
   return (
     <div className="grid min-h-screen w-full lg:grid-cols-12">
       {/* Left architectural brand panel */}
-      <div className="relative hidden flex-col justify-between overflow-hidden bg-zinc-950 p-10 text-zinc-100 lg:col-span-5 lg:flex">
+      <div
+        className="relative hidden flex-col justify-between overflow-hidden p-10 text-white lg:col-span-5 lg:flex transition-colors duration-300"
+        style={{
+          background: `linear-gradient(155deg, ${brandSurfaceColor} 0%, #090b10 100%)`,
+        }}
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full opacity-25 blur-3xl transition-colors duration-300"
+          style={{ backgroundColor: primaryColor }}
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-24 -left-24 h-72 w-72 rounded-full opacity-20 blur-3xl transition-colors duration-300"
+          style={{ backgroundColor: primaryColor }}
+        />
         <svg
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.07]"
+          className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.08]"
           xmlns="http://www.w3.org/2000/svg"
         >
           <defs>
@@ -118,18 +134,7 @@ export function LoginPage() {
       {/* Right login form panel */}
       <div className="relative flex flex-col items-center justify-center bg-background px-6 py-12 lg:col-span-7">
         <div className="absolute right-6 top-6">
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="切换明暗主题"
-            onClick={toggleTheme}
-          >
-            {resolvedTheme === 'dark' ? (
-              <Sun className="h-4 w-4" />
-            ) : (
-              <Moon className="h-4 w-4" />
-            )}
-          </Button>
+          <ThemeSwitcher />
         </div>
 
         <div className="w-full max-w-[380px] space-y-6">

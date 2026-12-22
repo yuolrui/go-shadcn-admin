@@ -2,10 +2,10 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import {
+  Area,
+  AreaChart,
   CartesianGrid,
   Cell,
-  Line,
-  LineChart,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -26,18 +26,14 @@ import {
   TableHeader,
   TableRow,
 } from '@/src/components/ui/table';
+import { useTheme } from '@/src/hooks/use-theme';
 import { apiRequest } from '@/src/lib/request';
 import { cn, formatShortTime } from '@/src/lib/utils';
 import type { DashboardSummaryDTO } from '@/src/types';
 
-const PIE_COLORS = ['#18181b', '#52525b', '#71717a', '#a1a1aa', '#27272a', '#d4d4d8'];
-const PIE_COLORS_DARK = ['#fafafa', '#a1a1aa', '#71717a', '#52525b', '#d4d4d8', '#3f3f46'];
-
 export function DashboardPage() {
   const [range, setRange] = useState<'7d' | '30d'>('7d');
-  const isDark =
-    typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
-  const colors = isDark ? PIE_COLORS_DARK : PIE_COLORS;
+  const { primaryColor, chartPalette } = useTheme();
 
   const { data, isLoading, isFetching, refetch, dataUpdatedAt } = useQuery({
     queryKey: ['dashboard-summary', range],
@@ -75,7 +71,7 @@ export function DashboardPage() {
                 className={cn(
                   'rounded px-3 py-1 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer',
                   range === r
-                    ? 'bg-background text-foreground shadow-sm'
+                    ? 'bg-primary text-primary-foreground shadow-sm'
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
@@ -149,10 +145,16 @@ export function DashboardPage() {
             ) : (
               <div className="h-[260px] w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart
+                  <AreaChart
                     data={data.trend}
                     margin={{ top: 8, right: 12, left: -16, bottom: 0 }}
                   >
+                    <defs>
+                      <linearGradient id="trendAreaFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor={primaryColor} stopOpacity={0.28} />
+                        <stop offset="95%" stopColor={primaryColor} stopOpacity={0.02} />
+                      </linearGradient>
+                    </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                     <XAxis
                       dataKey="label"
@@ -178,15 +180,16 @@ export function DashboardPage() {
                       formatter={(val: unknown) => [`${String(val)} 次`, '操作量']}
                       labelFormatter={(label) => `日期：${String(label)}`}
                     />
-                    <Line
+                    <Area
                       type="monotone"
                       dataKey="count"
-                      stroke="var(--foreground)"
-                      strokeWidth={2}
-                      dot={{ r: 2.5, fill: 'var(--foreground)' }}
-                      activeDot={{ r: 4.5 }}
+                      stroke={primaryColor}
+                      strokeWidth={2.2}
+                      fill="url(#trendAreaFill)"
+                      dot={{ r: 2.5, fill: primaryColor, strokeWidth: 0 }}
+                      activeDot={{ r: 5, fill: primaryColor }}
                     />
-                  </LineChart>
+                  </AreaChart>
                 </ResponsiveContainer>
               </div>
             )}
@@ -223,7 +226,10 @@ export function DashboardPage() {
                         strokeWidth={2}
                       >
                         {data.roleDistribution.map((entry, idx) => (
-                          <Cell key={entry.roleId} fill={colors[idx % colors.length]} />
+                          <Cell
+                            key={entry.roleId}
+                            fill={chartPalette[idx % chartPalette.length]}
+                          />
                         ))}
                       </Pie>
                       <Tooltip
@@ -249,7 +255,7 @@ export function DashboardPage() {
                       <div className="flex items-center gap-2 truncate">
                         <span
                           className="h-2.5 w-2.5 shrink-0 rounded-[2px]"
-                          style={{ backgroundColor: colors[idx % colors.length] }}
+                          style={{ backgroundColor: chartPalette[idx % chartPalette.length] }}
                         />
                         <span className="truncate text-foreground">{item.roleName}</span>
                       </div>

@@ -5,18 +5,16 @@ import {
   ChevronRight,
   LogOut,
   Menu as MenuIconBtn,
-  Moon,
   PanelLeftClose,
   PanelLeftOpen,
   Shield,
-  Sun,
   User as UserIcon,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { MenuIcon } from '@/src/components/business/icon-map';
+import { ThemeSwitcher } from '@/src/components/business/theme-switcher';
 import { Button } from '@/src/components/ui/button';
-import { useTheme } from '@/src/hooks/use-theme';
 import { cn } from '@/src/lib/utils';
 import { useAuth } from '@/src/stores/auth-store';
 import type { MenuDTO } from '@/src/types';
@@ -46,7 +44,6 @@ function findBreadcrumb(menus: MenuDTO[], pathname: string): string[] {
 
 export function DefaultLayout() {
   const { user, roles, menus, logout } = useAuth();
-  const { resolvedTheme, toggleTheme } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -197,7 +194,7 @@ export function DefaultLayout() {
                             cn(
                               'flex h-8.5 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors duration-150 whitespace-nowrap',
                               isActive
-                                ? 'bg-sidebar-accent font-medium text-foreground'
+                                ? 'bg-sidebar-accent font-medium text-sidebar-accent-foreground'
                                 : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground',
                             )
                           }
@@ -325,18 +322,7 @@ export function DefaultLayout() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label="切换明暗主题"
-              onClick={toggleTheme}
-            >
-              {resolvedTheme === 'dark' ? (
-                <Sun className="h-4 w-4" />
-              ) : (
-                <Moon className="h-4 w-4" />
-              )}
-            </Button>
+            <ThemeSwitcher />
 
             <div className="relative">
               <button
