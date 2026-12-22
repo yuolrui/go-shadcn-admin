@@ -20,11 +20,38 @@ export interface UserDTO {
   email: string;
   gender: string;
   status: number;
+  deptId: number | null;
+  deptName: string;
   remark: string;
   roleIds: number[];
   roles: RoleSummary[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface DeptDTO {
+  id: number;
+  parentId: number;
+  deptName: string;
+  deptCode: string;
+  leader: string;
+  phone: string;
+  sort: number;
+  status: number;
+  remark: string;
+  userCount?: number;
+  totalUserCount?: number;
+  createdAt: string;
+  updatedAt: string;
+  children: DeptDTO[];
+}
+
+export interface DeptOptionDTO {
+  id: number;
+  parentId: number;
+  deptName: string;
+  deptCode: string;
+  status: number;
 }
 
 export interface RoleDTO {

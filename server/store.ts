@@ -4,6 +4,7 @@ import { hashPassword } from './crypto.ts';
 import type {
   ConfigRecord,
   DatabaseState,
+  DeptRecord,
   DictItemRecord,
   DictTypeRecord,
   MenuRecord,
@@ -184,6 +185,209 @@ function createPhase2ConfigMenus(baseTime: string): MenuRecord[] {
       component: '',
       icon: '',
       permissionKey: 'system:config:delete',
+      sort: 3,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+  ];
+}
+
+const DEFAULT_USER_DEPT_MAP: Record<number, number> = {
+  1: 1, // admin -> 总公司
+  2: 7, // operator -> 客户支持组
+  3: 8, // auditor -> 合规与审计部
+  4: 5, // zhangwei -> 安全与运维部
+  5: 5, // linfang -> 安全与运维部
+  6: 6, // liuyang -> 产品运营中心
+  7: 8, // zhaoyun -> 合规与审计部
+  8: 7, // sunhao -> 客户支持组
+  9: 5, // zhoulei -> 安全与运维部
+  10: 7, // wujing -> 客户支持组
+  11: 8, // zhengkai -> 合规与审计部
+  12: 4, // huangli -> 前端体验组
+  13: 3, // xutao -> 平台架构组
+  14: 6, // gaoxue -> 产品运营中心
+};
+
+function createDefaultDepts(baseTime: string): DeptRecord[] {
+  return [
+    {
+      id: 1,
+      parentId: 0,
+      deptName: '总公司',
+      deptCode: 'hq',
+      leader: '系统管理员',
+      phone: '13800138000',
+      sort: 1,
+      status: 1,
+      remark: '集团总部顶级组织节点',
+      createdAt: baseTime,
+      updatedAt: baseTime,
+      deletedAt: null,
+    },
+    {
+      id: 2,
+      parentId: 1,
+      deptName: '技术研发中心',
+      deptCode: 'tech',
+      leader: '张伟',
+      phone: '13911223344',
+      sort: 1,
+      status: 1,
+      remark: '核心平台架构、前端与运维体系',
+      createdAt: baseTime,
+      updatedAt: baseTime,
+      deletedAt: null,
+    },
+    {
+      id: 3,
+      parentId: 2,
+      deptName: '平台架构组',
+      deptCode: 'arch',
+      leader: '徐涛',
+      phone: '13366778899',
+      sort: 1,
+      status: 1,
+      remark: '后端服务、权限中心与数据底座',
+      createdAt: baseTime,
+      updatedAt: baseTime,
+      deletedAt: null,
+    },
+    {
+      id: 4,
+      parentId: 2,
+      deptName: '前端体验组',
+      deptCode: 'fe',
+      leader: '黄丽',
+      phone: '13477889900',
+      sort: 2,
+      status: 1,
+      remark: '中后台设计系统与交互研发',
+      createdAt: baseTime,
+      updatedAt: baseTime,
+      deletedAt: null,
+    },
+    {
+      id: 5,
+      parentId: 2,
+      deptName: '安全与运维部',
+      deptCode: 'sec_ops',
+      leader: '周磊',
+      phone: '13622334456',
+      sort: 3,
+      status: 1,
+      remark: '云基础设施、SRE 与应急响应',
+      createdAt: baseTime,
+      updatedAt: baseTime,
+      deletedAt: null,
+    },
+    {
+      id: 6,
+      parentId: 1,
+      deptName: '产品运营中心',
+      deptCode: 'ops',
+      leader: '刘洋',
+      phone: '13755667788',
+      sort: 2,
+      status: 1,
+      remark: '产品规划、区域运营与增长支持',
+      createdAt: baseTime,
+      updatedAt: baseTime,
+      deletedAt: null,
+    },
+    {
+      id: 7,
+      parentId: 6,
+      deptName: '客户支持组',
+      deptCode: 'support',
+      leader: '吴静',
+      phone: '13588990011',
+      sort: 1,
+      status: 1,
+      remark: '客户工单与一线问题响应',
+      createdAt: baseTime,
+      updatedAt: baseTime,
+      deletedAt: null,
+    },
+    {
+      id: 8,
+      parentId: 1,
+      deptName: '合规与审计部',
+      deptCode: 'audit',
+      leader: '陈建国',
+      phone: '13800138002',
+      sort: 3,
+      status: 1,
+      remark: '安全合规审查与内控审计',
+      createdAt: baseTime,
+      updatedAt: baseTime,
+      deletedAt: null,
+    },
+  ];
+}
+
+function createPhase2DeptMenus(baseTime: string): MenuRecord[] {
+  return [
+    {
+      id: 80,
+      parentId: 2,
+      name: '部门管理',
+      type: 'menu',
+      path: '/system/depts',
+      component: 'pages/dept',
+      icon: 'Building2',
+      permissionKey: 'system:dept:list',
+      sort: 1,
+      hidden: false,
+      keepAlive: true,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 81,
+      parentId: 80,
+      name: '新增部门',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:dept:create',
+      sort: 1,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 82,
+      parentId: 80,
+      name: '编辑部门',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:dept:update',
+      sort: 2,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 83,
+      parentId: 80,
+      name: '删除部门',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:dept:delete',
       sort: 3,
       hidden: false,
       keepAlive: false,
@@ -667,16 +871,17 @@ function createInitialSeed(): DatabaseState {
       createdAt: baseTime,
       updatedAt: baseTime,
     },
-    // System Configs (Phase 2)
+    // System Configs & Departments (Phase 2)
     ...createPhase2ConfigMenus(baseTime),
+    ...createPhase2DeptMenus(baseTime),
   ];
 
   // Role -> Menu bindings
   const roleMenus: RoleMenuRecord[] = [
     // super_admin gets all menus
     ...menus.map((m) => ({ roleId: 1, menuId: m.id })),
-    // ops_admin: dashboard, users (all except delete), dicts (all), configs (list/update), logs, profile
-    ...[1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72].map((menuId) => ({ roleId: 2, menuId })),
+    // ops_admin: dashboard, users (all except delete), depts (list/create/update), dicts (all), configs (list/update), logs, profile
+    ...[1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82].map((menuId) => ({ roleId: 2, menuId })),
     // auditor: dashboard, dicts (read), logs (read + export), profile
     ...[1, 2, 40, 50, 51, 60].map((menuId) => ({ roleId: 3, menuId })),
     // user_viewer: dashboard, users (read ONLY), profile — tests RBAC 403 enforcement!
@@ -711,6 +916,7 @@ function createInitialSeed(): DatabaseState {
       email: u.email,
       gender: u.gender,
       status: u.status,
+      deptId: DEFAULT_USER_DEPT_MAP[u.id] ?? 1,
       remark: u.remark,
       createdAt: ts,
       updatedAt: ts,
@@ -806,12 +1012,14 @@ function createInitialSeed(): DatabaseState {
   }
 
   const configs = createDefaultConfigs(baseTime);
+  const depts = createDefaultDepts(baseTime);
 
   return {
     seq: {
       users: users.length,
       roles: roles.length,
-      menus: 73,
+      menus: 83,
+      depts: depts.length,
       dictTypes: dictTypes.length,
       dictItems: dictItems.length,
       operationLogs: operationLogs.length,
@@ -822,6 +1030,7 @@ function createInitialSeed(): DatabaseState {
     userRoles,
     menus,
     roleMenus,
+    depts,
     dictTypes,
     dictItems,
     operationLogs,
@@ -863,6 +1072,46 @@ function ensurePhase2Migrations(state: DatabaseState): boolean {
       }
     }
     state.seq.menus = Math.max(state.seq.menus, 73);
+    dirty = true;
+  }
+
+  // Ensure Departments exist for existing stores
+  if (!Array.isArray(state.depts)) {
+    state.depts = createDefaultDepts(now);
+    state.seq.depts = state.depts.length;
+    dirty = true;
+  }
+  if (typeof state.seq.depts !== 'number') {
+    state.seq.depts = state.depts.reduce((max, d) => Math.max(max, d.id), 0);
+    dirty = true;
+  }
+
+  // Backfill user.deptId for existing users
+  for (const user of state.users) {
+    if (typeof user.deptId === 'undefined') {
+      user.deptId = DEFAULT_USER_DEPT_MAP[user.id] ?? 1;
+      dirty = true;
+    }
+  }
+
+  // Ensure Department menu items exist for existing stores
+  const hasDeptMenu = state.menus.some((m) => m.path === '/system/depts');
+  if (!hasDeptMenu) {
+    const deptMenus = createPhase2DeptMenus(now);
+    for (const dm of deptMenus) {
+      if (!state.menus.some((m) => m.id === dm.id)) {
+        state.menus.push(dm);
+      }
+      if (!state.roleMenus.some((rm) => rm.roleId === 1 && rm.menuId === dm.id)) {
+        state.roleMenus.push({ roleId: 1, menuId: dm.id });
+      }
+    }
+    for (const mid of [80, 81, 82]) {
+      if (!state.roleMenus.some((rm) => rm.roleId === 2 && rm.menuId === mid)) {
+        state.roleMenus.push({ roleId: 2, menuId: mid });
+      }
+    }
+    state.seq.menus = Math.max(state.seq.menus, 83);
     dirty = true;
   }
 

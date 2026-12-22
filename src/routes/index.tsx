@@ -3,6 +3,7 @@ import { BlankLayout } from '@/src/layouts/blank-layout';
 import { DefaultLayout } from '@/src/layouts/default-layout';
 import { ConfigPage } from '@/src/pages/config';
 import { DashboardPage } from '@/src/pages/dashboard';
+import { DeptPage } from '@/src/pages/dept';
 import { DictPage } from '@/src/pages/dict';
 import { ForbiddenPage } from '@/src/pages/error/forbidden';
 import { NotFoundPage } from '@/src/pages/error/not-found';
@@ -38,6 +39,14 @@ export function AppRoutes() {
           element={
             <RequirePermission permission="system:user:list">
               <UserPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/system/depts"
+          element={
+            <RequirePermission permission="system:dept:list">
+              <DeptPage />
             </RequirePermission>
           }
         />

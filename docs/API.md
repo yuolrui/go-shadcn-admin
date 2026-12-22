@@ -27,14 +27,16 @@
 | 认证 | PUT | `/api/v1/auth/password` | 登录 | 校验原密码后修改本人密码 |
 | 大盘 | GET | `/api/v1/dashboard/summary?range=7d\|30d` | 登录 | 统计卡片、趋势折线、角色饼图、最近 10 条日志 |
 | 字典读取 | GET | `/api/v1/dicts/batch?codes=a,b` | 登录 | 批量读取启用字典项 |
-| 用户 | GET | `/api/v1/users` | `system:user:list` | 分页列表（keyword, status, roleId, page, pageSize） |
-| 用户 | POST | `/api/v1/users` | `system:user:create` | 新增用户 |
-| 用户 | PUT | `/api/v1/users/:id` | `system:user:update` | 编辑用户 |
+| 用户 | GET | `/api/v1/users` | `system:user:list` | 分页列表（keyword, status, roleId, deptId, page, pageSize；deptId 含下级部门） |
+| 用户 | POST | `/api/v1/users` | `system:user:create` | 新增用户（支持绑定 `deptId`） |
+| 用户 | PUT | `/api/v1/users/:id` | `system:user:update` | 编辑用户（支持变更 `deptId`） |
 | 用户 | DELETE | `/api/v1/users/:id` | `system:user:delete` | 删除用户（不可删自己/超管） |
 | 用户 | PATCH | `/api/v1/users/:id/status` | `system:user:status` | 启用/禁用 |
 | 用户 | PUT | `/api/v1/users/:id/roles` | `system:user:assign_role` | 分配多角色 |
 | 用户 | PUT | `/api/v1/users/:id/password` | `system:user:reset_password` | 管理员重置密码 |
-| 用户 | GET | `/api/v1/users/export` | `system:user:export` | 导出 CSV（UTF-8 BOM） |
+| 用户 | GET | `/api/v1/users/export` | `system:user:export` | 导出 CSV（UTF-8 BOM，含所属部门） |
+| 部门 | GET | `/api/v1/depts/options` | `system:user:list` / `system:dept:list` | 部门树与扁平下拉选项（含子部门成员统计） |
+| 部门 | GET/POST/PUT/DELETE | `/api/v1/depts[/:id]` | `system:dept:*` | 树形组织架构管理（防环校验、子部门/成员关联删除保护） |
 | 角色 | GET | `/api/v1/roles` | `system:role:list` | 分页列表 |
 | 角色 | POST/PUT/DELETE | `/api/v1/roles[/:id]` | `system:role:*` | 新增/编辑/删除（超管保护、关联校验） |
 | 角色 | GET/PUT | `/api/v1/roles/:id/menus` | `system:role:assign_menu` | 查询/保存角色菜单与按钮权限 |

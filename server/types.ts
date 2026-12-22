@@ -9,10 +9,32 @@ export interface UserRecord {
   email: string;
   gender: string;
   status: number; // 1 enabled, 0 disabled
+  deptId: number | null;
   remark: string;
   createdAt: string;
   updatedAt: string;
   deletedAt: string | null;
+}
+
+export interface DeptRecord {
+  id: number;
+  parentId: number; // 0 for root
+  deptName: string;
+  deptCode: string;
+  leader: string;
+  phone: string;
+  sort: number;
+  status: number; // 1 enabled, 0 disabled
+  remark: string;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+}
+
+export interface DeptTreeNode extends DeptRecord {
+  children: DeptTreeNode[];
+  userCount?: number;
+  totalUserCount?: number;
 }
 
 export interface RoleRecord {
@@ -117,6 +139,7 @@ export interface DatabaseState {
     users: number;
     roles: number;
     menus: number;
+    depts: number;
     dictTypes: number;
     dictItems: number;
     operationLogs: number;
@@ -127,6 +150,7 @@ export interface DatabaseState {
   userRoles: UserRoleRecord[];
   menus: MenuRecord[];
   roleMenus: RoleMenuRecord[];
+  depts: DeptRecord[];
   dictTypes: DictTypeRecord[];
   dictItems: DictItemRecord[];
   operationLogs: OperationLogRecord[];

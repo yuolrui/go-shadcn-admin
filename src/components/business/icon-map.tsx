@@ -1,5 +1,6 @@
 import {
   BookMarked,
+  Building2,
   Circle,
   GitFork,
   LayoutDashboard,
@@ -16,6 +17,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   LayoutDashboard,
   Settings,
   Users,
+  Building2,
   ShieldCheck,
   GitFork,
   BookMarked,

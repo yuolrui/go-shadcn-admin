@@ -9,8 +9,8 @@ import {
   verifyPassword,
 } from './crypto.ts';
 import { getConfigNumber, getConfigValue, getDb, persistDb } from './store.ts';
-import { buildMenuTree, collectDescendantIds } from './tree.ts';
-import type { ConfigRecord, RoleRecord, UserRecord } from './types.ts';
+import { buildDeptTree, buildMenuTree, collectDeptDescendantIds, collectDescendantIds } from './tree.ts';
+import type { ConfigRecord, DeptRecord, RoleRecord, UserRecord } from './types.ts';
 
 interface AuthContext {
   user: UserRecord;
@@ -108,6 +108,10 @@ function serializeUser(user: UserRecord) {
   const roles = db.roles
     .filter((r) => roleIds.includes(r.id) && !r.deletedAt)
     .map((r) => ({ id: r.id, roleName: r.roleName, roleCode: r.roleCode }));
+  const dept =
+    user.deptId !== null
+      ? db.depts.find((d) => d.id === user.deptId && !d.deletedAt)
+      : undefined;
 
   return {
     id: user.id,
@@ -117,6 +121,8 @@ function serializeUser(user: UserRecord) {
     email: user.email,
     gender: user.gender,
     status: user.status,
+    deptId: dept ? dept.id : null,
+    deptName: dept ? dept.deptName : '',
     remark: user.remark,
     roleIds,
     roles,
@@ -143,6 +149,9 @@ function inferActionName(method: string, pathStr: string): string {
   }
   if (pathStr.startsWith('/api/v1/menus')) {
     return method === 'POST' ? '新增菜单' : method === 'PUT' ? '编辑菜单' : '删除菜单';
+  }
+  if (pathStr.startsWith('/api/v1/depts')) {
+    return method === 'POST' ? '新增部门' : method === 'PUT' ? '编辑部门' : '删除部门';
   }
   if (pathStr.startsWith('/api/v1/dicts') && pathStr.includes('/items')) {
     return method === 'POST' ? '新增字典项' : method === 'PUT' ? '编辑字典项' : '删除字典项';
@@ -258,6 +267,11 @@ function getFilteredUsers(query: Request['query']) {
   const keyword = String(query.keyword ?? '').trim().toLowerCase();
   const statusStr = String(query.status ?? '').trim();
   const roleIdNum = query.roleId ? Number(query.roleId) : null;
+  const deptIdNum = query.deptId ? Number(query.deptId) : null;
+  const allowedDeptIds =
+    deptIdNum && Number.isFinite(deptIdNum)
+      ? collectDeptDescendantIds(db.depts, deptIdNum)
+      : null;
 
   return db.users
     .filter((u) => !u.deletedAt)
@@ -276,6 +290,9 @@ function getFilteredUsers(query: Request['query']) {
       if (roleIdNum && Number.isFinite(roleIdNum)) {
         const hasRole = db.userRoles.some((ur) => ur.userId === u.id && ur.roleId === roleIdNum);
         if (!hasRole) return false;
+      }
+      if (allowedDeptIds) {
+        if (u.deptId === null || !allowedDeptIds.has(u.deptId)) return false;
       }
       return true;
     })
@@ -301,6 +318,7 @@ const createUserSchema = z.object({
   email: z.string().trim().email('邮箱格式不正确').or(z.literal('')).optional().default(''),
   gender: z.enum(['0', '1', '2']).optional().default('0'),
   status: z.union([z.literal(0), z.literal(1)]).optional().default(1),
+  deptId: z.number().int().positive().nullable().optional().default(null),
   remark: z.string().trim().max(200).optional().default(''),
   roleIds: z.array(z.number().int().positive()).optional().default([]),
 });
@@ -311,6 +329,23 @@ const updateUserSchema = z.object({
   email: z.string().trim().email('邮箱格式不正确').or(z.literal('')).optional().default(''),
   gender: z.enum(['0', '1', '2']).optional().default('0'),
   status: z.union([z.literal(0), z.literal(1)]),
+  deptId: z.number().int().positive().nullable().optional(),
+  remark: z.string().trim().max(200).optional().default(''),
+});
+
+const deptSchema = z.object({
+  parentId: z.number().int().min(0).default(0),
+  deptName: z.string().trim().min(1, '请输入部门名称').max(50),
+  deptCode: z
+    .string()
+    .trim()
+    .min(2, '部门编码至少 2 个字符')
+    .max(40)
+    .regex(/^[a-zA-Z0-9_-]+$/, '部门编码仅支持字母、数字、下划线和短横线'),
+  leader: z.string().trim().max(40).optional().default(''),
+  phone: z.string().trim().max(20).optional().default(''),
+  sort: z.number().int().min(0).max(9999).default(1),
+  status: z.union([z.literal(0), z.literal(1)]).default(1),
   remark: z.string().trim().max(200).optional().default(''),
 });
 
@@ -688,7 +723,7 @@ export function createApiRouter() {
   // ==================== USERS ====================
   router.get('/users/export', requirePermission('system:user:export'), (req, res) => {
     const matched = getFilteredUsers(req.query);
-    const header = ['用户名', '昵称', '角色', '邮箱', '手机号', '状态', '创建时间'];
+    const header = ['用户名', '昵称', '所属部门', '角色', '邮箱', '手机号', '状态', '创建时间'];
     const lines = [header.map(sanitizeCsvCell).join(',')];
 
     for (const u of matched) {
@@ -699,6 +734,7 @@ export function createApiRouter() {
         [
           serialized.username,
           serialized.nickname,
+          serialized.deptName || '-',
           roleText,
           serialized.email,
           serialized.phone,
@@ -753,6 +789,14 @@ export function createApiRouter() {
       return;
     }
 
+    if (
+      parsed.data.deptId !== null &&
+      !db.depts.some((d) => d.id === parsed.data.deptId && !d.deletedAt)
+    ) {
+      sendResponse(res, 400, '所选部门不存在', null);
+      return;
+    }
+
     const now = new Date().toISOString();
     db.seq.users += 1;
     const newUser: UserRecord = {
@@ -764,6 +808,7 @@ export function createApiRouter() {
       email: parsed.data.email,
       gender: parsed.data.gender,
       status: parsed.data.status,
+      deptId: parsed.data.deptId,
       remark: parsed.data.remark,
       createdAt: now,
       updatedAt: now,
@@ -799,11 +844,22 @@ export function createApiRouter() {
       sendResponse(res, 403, '超级管理员账号仅超管可操作', null);
       return;
     }
+    if (
+      typeof parsed.data.deptId !== 'undefined' &&
+      parsed.data.deptId !== null &&
+      !db.depts.some((d) => d.id === parsed.data.deptId && !d.deletedAt)
+    ) {
+      sendResponse(res, 400, '所选部门不存在', null);
+      return;
+    }
     user.nickname = parsed.data.nickname;
     user.phone = parsed.data.phone;
     user.email = parsed.data.email;
     user.gender = parsed.data.gender;
     user.status = parsed.data.status;
+    if (typeof parsed.data.deptId !== 'undefined') {
+      user.deptId = parsed.data.deptId;
+    }
     user.remark = parsed.data.remark;
     user.updatedAt = new Date().toISOString();
     persistDb(db);
@@ -1184,6 +1240,139 @@ export function createApiRouter() {
     db.roleMenus = db.roleMenus.filter((rm) => rm.menuId !== id);
     persistDb(db);
     sendResponse(res, 200, '菜单已删除', null);
+  });
+
+  // ==================== DEPARTMENTS ====================
+  const computeDeptUserCounts = () => {
+    const db = getDb();
+    const counts = new Map<number, number>();
+    for (const u of db.users) {
+      if (!u.deletedAt && u.deptId !== null) {
+        counts.set(u.deptId, (counts.get(u.deptId) ?? 0) + 1);
+      }
+    }
+    return counts;
+  };
+
+  router.get('/depts/options', (req, res) => {
+    if (
+      !req.auth!.isSuperAdmin &&
+      !req.auth!.permissions.includes('system:user:list') &&
+      !req.auth!.permissions.includes('system:dept:list')
+    ) {
+      sendResponse(res, 403, '权限不足', null);
+      return;
+    }
+    const db = getDb();
+    const counts = computeDeptUserCounts();
+    const tree = buildDeptTree(db.depts, 0, counts);
+    const list = db.depts
+      .filter((d) => !d.deletedAt)
+      .sort((a, b) => a.sort - b.sort || a.id - b.id)
+      .map((d) => ({
+        id: d.id,
+        parentId: d.parentId,
+        deptName: d.deptName,
+        deptCode: d.deptCode,
+        status: d.status,
+      }));
+    sendResponse(res, 200, 'success', { list, tree });
+  });
+
+  router.get('/depts', requirePermission('system:dept:list'), (req, res) => {
+    const db = getDb();
+    const counts = computeDeptUserCounts();
+    const tree = buildDeptTree(db.depts, 0, counts);
+    sendResponse(res, 200, 'success', tree);
+  });
+
+  router.post('/depts', requirePermission('system:dept:create'), (req, res) => {
+    const parsed = deptSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const db = getDb();
+    if (
+      parsed.data.parentId !== 0 &&
+      !db.depts.some((d) => d.id === parsed.data.parentId && !d.deletedAt)
+    ) {
+      sendResponse(res, 400, '上级部门不存在', null);
+      return;
+    }
+    if (db.depts.some((d) => d.deptCode === parsed.data.deptCode && !d.deletedAt)) {
+      sendResponse(res, 409, '部门编码已存在', null);
+      return;
+    }
+    const now = new Date().toISOString();
+    db.seq.depts += 1;
+    const created: DeptRecord = {
+      id: db.seq.depts,
+      ...parsed.data,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    };
+    db.depts.push(created);
+    persistDb(db);
+    sendResponse(res, 200, '部门创建成功', created);
+  });
+
+  router.put('/depts/:id', requirePermission('system:dept:update'), (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = deptSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const db = getDb();
+    const dept = db.depts.find((d) => d.id === id && !d.deletedAt);
+    if (!dept) {
+      sendResponse(res, 404, '部门不存在', null);
+      return;
+    }
+    if (
+      parsed.data.parentId !== 0 &&
+      !db.depts.some((d) => d.id === parsed.data.parentId && !d.deletedAt)
+    ) {
+      sendResponse(res, 400, '上级部门不存在', null);
+      return;
+    }
+    const descendants = collectDeptDescendantIds(db.depts, id);
+    if (descendants.has(parsed.data.parentId)) {
+      sendResponse(res, 400, '上级部门不能设置为自身或其子部门', null);
+      return;
+    }
+    if (db.depts.some((d) => d.id !== id && d.deptCode === parsed.data.deptCode && !d.deletedAt)) {
+      sendResponse(res, 409, '部门编码已存在', null);
+      return;
+    }
+    Object.assign(dept, parsed.data, { updatedAt: new Date().toISOString() });
+    persistDb(db);
+    sendResponse(res, 200, '部门已更新', dept);
+  });
+
+  router.delete('/depts/:id', requirePermission('system:dept:delete'), (req, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const dept = db.depts.find((d) => d.id === id && !d.deletedAt);
+    if (!dept) {
+      sendResponse(res, 404, '部门不存在', null);
+      return;
+    }
+    if (db.depts.some((d) => d.parentId === id && !d.deletedAt)) {
+      sendResponse(res, 409, '该部门下存在子部门，请先删除或迁移子部门', null);
+      return;
+    }
+    const boundUsers = db.users.filter((u) => !u.deletedAt && u.deptId === id).length;
+    if (boundUsers > 0) {
+      sendResponse(res, 409, `该部门仍关联 ${boundUsers} 名用户，请先调整用户所属部门`, null);
+      return;
+    }
+    dept.deletedAt = new Date().toISOString();
+    dept.updatedAt = dept.deletedAt;
+    persistDb(db);
+    sendResponse(res, 200, '部门已删除', null);
   });
 
   // ==================== DICTIONARIES ====================

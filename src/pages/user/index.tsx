@@ -3,7 +3,18 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Download, KeyRound, Pencil, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import {
+  Building2,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  KeyRound,
+  Pencil,
+  Plus,
+  Search,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { AuthButton } from '@/src/components/business/auth-button';
@@ -23,9 +34,35 @@ import { useDict } from '@/src/hooks/use-dict';
 import { usePermission } from '@/src/hooks/use-permission';
 import { apiRequest, http } from '@/src/lib/request';
 import { resetPasswordSchema, userCreateSchema, userUpdateSchema } from '@/src/lib/schemas';
-import { downloadBlob, formatDateTime } from '@/src/lib/utils';
+import { cn, downloadBlob, formatDateTime } from '@/src/lib/utils';
 import { useAuth } from '@/src/stores/auth-store';
-import type { RoleSummary, UserDTO } from '@/src/types';
+import type { DeptDTO, DeptOptionDTO, RoleSummary, UserDTO } from '@/src/types';
+
+function flattenDeptOptions(nodes: DeptDTO[], depth = 0): Array<{ id: number; label: string }> {
+  const out: Array<{ id: number; label: string }> = [];
+  for (const n of nodes) {
+    out.push({ id: n.id, label: `${'　'.repeat(depth)}${depth > 0 ? '└ ' : ''}${n.deptName}` });
+    if (n.children?.length) {
+      out.push(...flattenDeptOptions(n.children, depth + 1));
+    }
+  }
+  return out;
+}
+
+function filterDeptTree(nodes: DeptDTO[], keyword: string): DeptDTO[] {
+  const q = keyword.trim().toLowerCase();
+  if (!q) return nodes;
+  const out: DeptDTO[] = [];
+  for (const n of nodes) {
+    const children = filterDeptTree(n.children ?? [], q);
+    if (n.deptName.toLowerCase().includes(q) || n.deptCode.toLowerCase().includes(q) || children.length > 0) {
+      out.push({ ...n, children });
+    }
+  }
+  return out;
+}
+
+const TREE_PAD_CLASSES = ['pl-1', 'pl-4', 'pl-7', 'pl-10', 'pl-12'];
 
 type UserCreateValues = z.infer<typeof userCreateSchema>;
 type UserUpdateValues = z.infer<typeof userUpdateSchema>;
@@ -42,6 +79,9 @@ export function UserPage() {
   const [draftKeyword, setDraftKeyword] = useState('');
   const [draftStatus, setDraftStatus] = useState('');
   const [draftRoleId, setDraftRoleId] = useState('');
+  const [selectedDeptId, setSelectedDeptId] = useState<number | null>(null);
+  const [deptKeyword, setDeptKeyword] = useState('');
+  const [expandedDepts, setExpandedDepts] = useState<Set<number>>(new Set([1, 2, 6]));
   const [filters, setFilters] = useState({ keyword: '', status: '', roleId: '' });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -63,8 +103,33 @@ export function UserPage() {
     },
   });
 
+  const deptOptionsQuery = useQuery({
+    queryKey: ['dept-options'],
+    queryFn: async () => {
+      const res = await apiRequest<{ list: DeptOptionDTO[]; tree: DeptDTO[] }>('get', '/depts/options');
+      return res.data;
+    },
+  });
+
+  const deptTree = deptOptionsQuery.data?.tree ?? [];
+  const filteredDeptTree = useMemo(
+    () => filterDeptTree(deptTree, deptKeyword),
+    [deptTree, deptKeyword],
+  );
+  const flatDeptOptions = useMemo(() => flattenDeptOptions(deptTree), [deptTree]);
+
+  const selectedDeptName = useMemo(() => {
+    if (selectedDeptId === null) return '';
+    return (deptOptionsQuery.data?.list ?? []).find((d) => d.id === selectedDeptId)?.deptName ?? '';
+  }, [deptOptionsQuery.data?.list, selectedDeptId]);
+
+  const totalDeptUsers = useMemo(
+    () => deptTree.reduce((sum, node) => sum + (node.totalUserCount ?? 0), 0),
+    [deptTree],
+  );
+
   const usersQuery = useQuery({
-    queryKey: ['users', filters, page, pageSize],
+    queryKey: ['users', filters, selectedDeptId, page, pageSize],
     queryFn: async () => {
       return apiRequest<UserDTO[]>('get', '/users', {
         params: {
@@ -73,6 +138,7 @@ export function UserPage() {
           keyword: filters.keyword || undefined,
           status: filters.status || undefined,
           roleId: filters.roleId || undefined,
+          deptId: selectedDeptId ?? undefined,
         },
       });
     },
@@ -88,6 +154,7 @@ export function UserPage() {
       email: '',
       gender: '0',
       status: '1',
+      deptId: '',
       remark: '',
       roleIds: [],
     },
@@ -101,6 +168,7 @@ export function UserPage() {
       email: '',
       gender: '0',
       status: '1',
+      deptId: '',
       remark: '',
     },
   });
@@ -113,13 +181,19 @@ export function UserPage() {
   const createMutation = useMutation({
     mutationFn: (values: UserCreateValues) =>
       apiRequest<UserDTO>('post', '/users', {
-        data: { ...values, status: Number(values.status) },
+        data: {
+          ...values,
+          status: Number(values.status),
+          deptId: values.deptId ? Number(values.deptId) : null,
+        },
       }),
     onSuccess: () => {
       toast.success('用户已创建');
       setCreateOpen(false);
       createForm.reset();
       void queryClient.invalidateQueries({ queryKey: ['users'] });
+      void queryClient.invalidateQueries({ queryKey: ['dept-options'] });
+      void queryClient.invalidateQueries({ queryKey: ['depts-tree'] });
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -127,12 +201,18 @@ export function UserPage() {
   const updateMutation = useMutation({
     mutationFn: ({ id, values }: { id: number; values: UserUpdateValues }) =>
       apiRequest<UserDTO>('put', `/users/${id}`, {
-        data: { ...values, status: Number(values.status) },
+        data: {
+          ...values,
+          status: Number(values.status),
+          deptId: values.deptId ? Number(values.deptId) : null,
+        },
       }),
     onSuccess: () => {
       toast.success('用户信息已更新');
       setEditingUser(null);
       void queryClient.invalidateQueries({ queryKey: ['users'] });
+      void queryClient.invalidateQueries({ queryKey: ['dept-options'] });
+      void queryClient.invalidateQueries({ queryKey: ['depts-tree'] });
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -175,6 +255,8 @@ export function UserPage() {
       toast.success('用户已删除');
       setDeleteTarget(null);
       void queryClient.invalidateQueries({ queryKey: ['users'] });
+      void queryClient.invalidateQueries({ queryKey: ['dept-options'] });
+      void queryClient.invalidateQueries({ queryKey: ['depts-tree'] });
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -187,6 +269,7 @@ export function UserPage() {
           keyword: filters.keyword || undefined,
           status: filters.status || undefined,
           roleId: filters.roleId || undefined,
+          deptId: selectedDeptId ?? undefined,
         },
         responseType: 'blob',
       });
@@ -207,6 +290,7 @@ export function UserPage() {
       email: user.email,
       gender: (user.gender === '1' || user.gender === '2' ? user.gender : '0'),
       status: user.status === 1 ? '1' : '0',
+      deptId: user.deptId ? String(user.deptId) : '',
       remark: user.remark,
     });
   };
@@ -235,6 +319,16 @@ export function UserPage() {
             <div className="font-medium text-foreground">{row.original.nickname}</div>
             <div className="font-mono text-xs text-muted-foreground">{row.original.username}</div>
           </div>
+        ),
+      },
+      {
+        accessorKey: 'deptName',
+        header: '所属部门',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <span className="text-xs text-muted-foreground whitespace-nowrap">
+            {row.original.deptName || '-'}
+          </span>
         ),
       },
       {
@@ -379,7 +473,18 @@ export function UserPage() {
             permission="system:user:create"
             size="sm"
             onClick={() => {
-              createForm.reset();
+              createForm.reset({
+                username: '',
+                password: '',
+                nickname: '',
+                phone: '',
+                email: '',
+                gender: '0',
+                status: '1',
+                deptId: selectedDeptId ? String(selectedDeptId) : '',
+                remark: '',
+                roleIds: [],
+              });
               setCreateOpen(true);
             }}
           >
@@ -389,86 +494,235 @@ export function UserPage() {
         </div>
       </div>
 
-      <SearchBar
-        onSearch={() => {
-          setPage(1);
-          setFilters({ keyword: draftKeyword, status: draftStatus, roleId: draftRoleId });
-        }}
-        onReset={() => {
-          setDraftKeyword('');
-          setDraftStatus('');
-          setDraftRoleId('');
-          setPage(1);
-          setFilters({ keyword: '', status: '', roleId: '' });
-        }}
-      >
-        <div className="w-full sm:w-56 space-y-1">
-          <Label htmlFor="user-search-keyword" className="text-xs text-muted-foreground">
-            关键词
-          </Label>
-          <Input
-            id="user-search-keyword"
-            className="h-8 text-xs"
-            placeholder="用户名 / 昵称 / 邮箱"
-            value={draftKeyword}
-            onChange={(e) => setDraftKeyword(e.target.value)}
+      <div className="grid gap-4 lg:grid-cols-[248px_minmax(0,1fr)] lg:items-start">
+        {/* Left Department Tree Panel */}
+        <aside className="rounded-lg border border-border bg-card p-3">
+          <div className="mb-2.5 flex items-center justify-between px-1">
+            <span className="text-xs font-medium text-foreground">组织架构</span>
+            {selectedDeptId !== null ? (
+              <button
+                type="button"
+                className="text-[11px] text-primary hover:underline cursor-pointer"
+                onClick={() => {
+                  setSelectedDeptId(null);
+                  setPage(1);
+                }}
+              >
+                查看全部
+              </button>
+            ) : null}
+          </div>
+
+          <div className="relative mb-2.5">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              className="h-8 pl-8 text-xs"
+              placeholder="筛选部门"
+              value={deptKeyword}
+              onChange={(e) => setDeptKeyword(e.target.value)}
+            />
+          </div>
+
+          <div className="space-y-0.5 max-h-[420px] overflow-y-auto pr-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedDeptId(null);
+                setPage(1);
+              }}
+              className={cn(
+                'flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs transition-colors cursor-pointer',
+                selectedDeptId === null
+                  ? 'bg-primary/10 font-medium text-primary'
+                  : 'text-foreground hover:bg-accent',
+              )}
+            >
+              <span className="flex items-center gap-1.5 truncate">
+                <Building2 className="h-3.5 w-3.5 shrink-0" />
+                全部部门
+              </span>
+              <span className="font-mono text-[11px] tabular-nums opacity-75">
+                {totalDeptUsers}
+              </span>
+            </button>
+
+            {(() => {
+              const renderNodes = (nodes: DeptDTO[], depth = 0): React.ReactNode[] =>
+                nodes.flatMap((node) => {
+                  const hasChildren = (node.children?.length ?? 0) > 0;
+                  const isExpanded = deptKeyword.trim().length > 0 || expandedDepts.has(node.id);
+                  const isActive = selectedDeptId === node.id;
+                  const padClass = TREE_PAD_CLASSES[Math.min(depth, TREE_PAD_CLASSES.length - 1)];
+
+                  const item = (
+                    <div
+                      key={node.id}
+                      className={cn(
+                        'flex items-center rounded-md text-xs transition-colors',
+                        padClass,
+                        isActive
+                          ? 'bg-primary/10 font-medium text-primary'
+                          : 'text-foreground hover:bg-accent',
+                      )}
+                    >
+                      {hasChildren ? (
+                        <button
+                          type="button"
+                          aria-label={isExpanded ? '折叠' : '展开'}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setExpandedDepts((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(node.id)) next.delete(node.id);
+                              else next.add(node.id);
+                              return next;
+                            });
+                          }}
+                          className="shrink-0 rounded p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                        >
+                          {isExpanded ? (
+                            <ChevronDown className="h-3 w-3" />
+                          ) : (
+                            <ChevronRight className="h-3 w-3" />
+                          )}
+                        </button>
+                      ) : (
+                        <span className="w-5 shrink-0" />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedDeptId(node.id);
+                          setPage(1);
+                        }}
+                        className="flex min-w-0 flex-1 items-center justify-between gap-2 py-1.5 pr-2 text-left cursor-pointer"
+                      >
+                        <span className="truncate">{node.deptName}</span>
+                        <span className="shrink-0 font-mono text-[11px] tabular-nums opacity-70">
+                          {node.totalUserCount ?? 0}
+                        </span>
+                      </button>
+                    </div>
+                  );
+
+                  if (hasChildren && isExpanded) {
+                    return [item, ...renderNodes(node.children, depth + 1)];
+                  }
+                  return [item];
+                });
+
+              return filteredDeptTree.length > 0 ? (
+                renderNodes(filteredDeptTree)
+              ) : (
+                <p className="py-6 text-center text-xs text-muted-foreground">无匹配部门</p>
+              );
+            })()}
+          </div>
+        </aside>
+
+        {/* Right Filter + Table Area */}
+        <div className="min-w-0 space-y-4">
+          <SearchBar
+            onSearch={() => {
+              setPage(1);
+              setFilters({ keyword: draftKeyword, status: draftStatus, roleId: draftRoleId });
+            }}
+            onReset={() => {
+              setDraftKeyword('');
+              setDraftStatus('');
+              setDraftRoleId('');
+              setSelectedDeptId(null);
+              setPage(1);
+              setFilters({ keyword: '', status: '', roleId: '' });
+            }}
+          >
+            <div className="w-full sm:w-52 space-y-1">
+              <Label htmlFor="user-search-keyword" className="text-xs text-muted-foreground">
+                关键词
+              </Label>
+              <Input
+                id="user-search-keyword"
+                className="h-8 text-xs"
+                placeholder="用户名 / 昵称 / 邮箱"
+                value={draftKeyword}
+                onChange={(e) => setDraftKeyword(e.target.value)}
+              />
+            </div>
+
+            <div className="w-32 space-y-1">
+              <Label htmlFor="user-search-status" className="text-xs text-muted-foreground">
+                账号状态
+              </Label>
+              <Select
+                id="user-search-status"
+                className="h-8 text-xs"
+                value={draftStatus}
+                onChange={(e) => setDraftStatus(e.target.value)}
+              >
+                <option value="">全部状态</option>
+                {statusDict.items.map((item) => (
+                  <option key={item.id} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+
+            <div className="w-36 space-y-1">
+              <Label htmlFor="user-search-role" className="text-xs text-muted-foreground">
+                所属角色
+              </Label>
+              <Select
+                id="user-search-role"
+                className="h-8 text-xs"
+                value={draftRoleId}
+                onChange={(e) => setDraftRoleId(e.target.value)}
+              >
+                <option value="">全部角色</option>
+                {(rolesQuery.data ?? []).map((r) => (
+                  <option key={r.id} value={String(r.id)}>
+                    {r.roleName}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </SearchBar>
+
+          {selectedDeptName ? (
+            <div className="flex items-center justify-between rounded-md border border-border bg-muted/40 px-3 py-1.5 text-xs">
+              <span className="text-muted-foreground">
+                当前部门筛选：<span className="font-medium text-foreground">{selectedDeptName}</span>（含下级部门）
+              </span>
+              <button
+                type="button"
+                className="text-primary hover:underline cursor-pointer"
+                onClick={() => {
+                  setSelectedDeptId(null);
+                  setPage(1);
+                }}
+              >
+                清除
+              </button>
+            </div>
+          ) : null}
+
+          <DataTable
+            columns={columns}
+            data={usersQuery.data?.data ?? []}
+            loading={usersQuery.isLoading}
+            enableColumnToggle
+            emptyTitle="没有匹配的用户"
+            emptyDescription="调整部门或筛选条件，或点击右上角新增用户"
+            pagination={{
+              page,
+              pageSize,
+              total: usersQuery.data?.total ?? 0,
+              onPageChange: setPage,
+              onPageSizeChange: setPageSize,
+            }}
           />
         </div>
-
-        <div className="w-36 space-y-1">
-          <Label htmlFor="user-search-status" className="text-xs text-muted-foreground">
-            账号状态
-          </Label>
-          <Select
-            id="user-search-status"
-            className="h-8 text-xs"
-            value={draftStatus}
-            onChange={(e) => setDraftStatus(e.target.value)}
-          >
-            <option value="">全部状态</option>
-            {statusDict.items.map((item) => (
-              <option key={item.id} value={item.value}>
-                {item.label}
-              </option>
-            ))}
-          </Select>
-        </div>
-
-        <div className="w-40 space-y-1">
-          <Label htmlFor="user-search-role" className="text-xs text-muted-foreground">
-            所属角色
-          </Label>
-          <Select
-            id="user-search-role"
-            className="h-8 text-xs"
-            value={draftRoleId}
-            onChange={(e) => setDraftRoleId(e.target.value)}
-          >
-            <option value="">全部角色</option>
-            {(rolesQuery.data ?? []).map((r) => (
-              <option key={r.id} value={String(r.id)}>
-                {r.roleName}
-              </option>
-            ))}
-          </Select>
-        </div>
-      </SearchBar>
-
-      <DataTable
-        columns={columns}
-        data={usersQuery.data?.data ?? []}
-        loading={usersQuery.isLoading}
-        enableColumnToggle
-        emptyTitle="没有匹配的用户"
-        emptyDescription="调整筛选条件，或点击右上角新增用户"
-        pagination={{
-          page,
-          pageSize,
-          total: usersQuery.data?.total ?? 0,
-          onPageChange: setPage,
-          onPageSizeChange: setPageSize,
-        }}
-      />
+      </div>
 
       {/* Create User Dialog */}
       <Dialog
@@ -529,6 +783,17 @@ export function UserPage() {
               {genderDict.items.map((g) => (
                 <option key={g.id} value={g.value}>
                   {g.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label htmlFor="cu-dept">所属部门</Label>
+            <Select id="cu-dept" {...createForm.register('deptId')}>
+              <option value="">暂不分配部门</option>
+              {flatDeptOptions.map((d) => (
+                <option key={d.id} value={String(d.id)}>
+                  {d.label}
                 </option>
               ))}
             </Select>
@@ -616,6 +881,17 @@ export function UserPage() {
               {genderDict.items.map((g) => (
                 <option key={g.id} value={g.value}>
                   {g.label}
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="eu-dept">所属部门</Label>
+            <Select id="eu-dept" {...editForm.register('deptId')}>
+              <option value="">暂不分配部门</option>
+              {flatDeptOptions.map((d) => (
+                <option key={d.id} value={String(d.id)}>
+                  {d.label}
                 </option>
               ))}
             </Select>

@@ -18,6 +18,7 @@ export const userCreateSchema = z.object({
   email: z.string().trim().email('邮箱格式不正确').or(z.literal('')),
   gender: z.enum(['0', '1', '2']),
   status: z.enum(['0', '1']),
+  deptId: z.string(),
   remark: z.string().trim().max(200),
   roleIds: z.array(z.number()),
 });
@@ -28,6 +29,7 @@ export const userUpdateSchema = z.object({
   email: z.string().trim().email('邮箱格式不正确').or(z.literal('')),
   gender: z.enum(['0', '1', '2']),
   status: z.enum(['0', '1']),
+  deptId: z.string(),
   remark: z.string().trim().max(200),
 });
 
@@ -117,5 +119,21 @@ export const configFormSchema = z.object({
   configValue: z.string().max(500),
   group: z.enum(['site', 'security', 'system']),
   valueType: z.enum(['string', 'number', 'boolean', 'select']),
+  remark: z.string().trim().max(200),
+});
+
+export const deptFormSchema = z.object({
+  parentId: z.number().int().min(0),
+  deptName: z.string().trim().min(1, '请输入部门名称').max(50),
+  deptCode: z
+    .string()
+    .trim()
+    .min(2, '部门编码至少 2 个字符')
+    .max(40)
+    .regex(/^[a-zA-Z0-9_-]+$/, '仅支持字母、数字、下划线和短横线'),
+  leader: z.string().trim().max(40),
+  phone: z.string().trim().max(20),
+  sort: z.number().int().min(0).max(9999),
+  status: z.enum(['0', '1']),
   remark: z.string().trim().max(200),
 });
