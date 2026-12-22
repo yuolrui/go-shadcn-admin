@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { BlankLayout } from '@/src/layouts/blank-layout';
 import { DefaultLayout } from '@/src/layouts/default-layout';
+import { ConfigPage } from '@/src/pages/config';
 import { DashboardPage } from '@/src/pages/dashboard';
 import { DictPage } from '@/src/pages/dict';
 import { ForbiddenPage } from '@/src/pages/error/forbidden';
@@ -69,6 +70,14 @@ export function AppRoutes() {
           element={
             <RequirePermission permission="system:log:list">
               <LogPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/system/configs"
+          element={
+            <RequirePermission permission="system:config:list">
+              <ConfigPage />
             </RequirePermission>
           }
         />

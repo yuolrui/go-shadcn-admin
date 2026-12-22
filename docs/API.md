@@ -41,4 +41,7 @@
 | 菜单 | GET/POST/PUT/DELETE | `/api/v1/menus[/:id]` | `system:menu:*` | 树形菜单与按钮权限管理 |
 | 字典 | GET/POST/PUT/DELETE | `/api/v1/dicts[/:id]` | `system:dict:*` | 字典类型 CRUD |
 | 字典 | GET/POST/PUT/DELETE | `/api/v1/dicts/:code/items[/:id]` | `system:dict:*` | 字典项 CRUD |
+| 配置 | GET | `/api/v1/public/site-config` | 公开 | 站点名称、副标题、默认跨度与最小密码长度 |
+| 配置 | GET/POST/PUT/DELETE | `/api/v1/configs[/:id]` | `system:config:*` | 系统配置查询、新增、更新、删除（内置参数不可删除） |
 | 日志 | GET | `/api/v1/logs` | `system:log:list` | 只读多条件查询（无删除接口，敏感字段脱敏为 `***`） |
+| 日志 | GET | `/api/v1/logs/export` | `system:log:export` | 按当前筛选条件导出脱敏 CSV（UTF-8 BOM） |

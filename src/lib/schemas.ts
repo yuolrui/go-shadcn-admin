@@ -105,3 +105,17 @@ export const profileFormSchema = z.object({
   email: z.string().trim().email('邮箱格式不正确').or(z.literal('')),
   gender: z.enum(['0', '1', '2']),
 });
+
+export const configFormSchema = z.object({
+  configKey: z
+    .string()
+    .trim()
+    .min(2, '配置键名至少 2 个字符')
+    .max(80)
+    .regex(/^[a-zA-Z0-9._-]+$/, '仅支持字母、数字、点、下划线和短横线'),
+  configName: z.string().trim().min(1, '请输入配置名称').max(60),
+  configValue: z.string().max(500),
+  group: z.enum(['site', 'security', 'system']),
+  valueType: z.enum(['string', 'number', 'boolean', 'select']),
+  remark: z.string().trim().max(200),
+});

@@ -128,3 +128,26 @@ export interface DashboardSummaryDTO {
   }>;
   recentLogs: OperationLogDTO[];
 }
+
+export type ConfigGroup = 'site' | 'security' | 'system';
+export type ConfigValueType = 'string' | 'number' | 'boolean' | 'select';
+
+export interface ConfigDTO {
+  id: number;
+  configKey: string;
+  configName: string;
+  configValue: string;
+  group: ConfigGroup;
+  valueType: ConfigValueType;
+  isSystem: boolean;
+  remark: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublicSiteConfigDTO {
+  siteName: string;
+  siteSubtitle: string;
+  defaultRange: '7d' | '30d';
+  passwordMinLength: number;
+}

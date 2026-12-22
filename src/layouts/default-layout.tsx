@@ -7,14 +7,17 @@ import {
   Menu as MenuIconBtn,
   PanelLeftClose,
   PanelLeftOpen,
+  Search,
   Shield,
   User as UserIcon,
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { CommandPalette } from '@/src/components/business/command-palette';
 import { MenuIcon } from '@/src/components/business/icon-map';
 import { ThemeSwitcher } from '@/src/components/business/theme-switcher';
 import { Button } from '@/src/components/ui/button';
+import { useSiteConfig } from '@/src/hooks/use-site-config';
 import { cn } from '@/src/lib/utils';
 import { useAuth } from '@/src/stores/auth-store';
 import type { MenuDTO } from '@/src/types';
@@ -44,6 +47,7 @@ function findBreadcrumb(menus: MenuDTO[], pathname: string): string[] {
 
 export function DefaultLayout() {
   const { user, roles, menus, logout } = useAuth();
+  const { config: siteConfig } = useSiteConfig();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -57,6 +61,7 @@ export function DefaultLayout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openDirs, setOpenDirs] = useState<Record<number, boolean>>({ 2: true });
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
 
   const visibleMenus = useMemo(
     () => menus.filter((m) => !m.hidden && m.status === 1 && m.type !== 'button'),
@@ -109,7 +114,7 @@ export function DefaultLayout() {
             </div>
             {!compact ? (
               <span className="truncate text-sm font-semibold tracking-tight whitespace-nowrap">
-                go-shadcn-admin
+                {siteConfig.siteName}
               </span>
             ) : null}
           </Link>
@@ -322,6 +327,28 @@ export function DefaultLayout() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCommandOpen(true)}
+              aria-label="打开快捷命令面板"
+              className="hidden sm:flex h-8 items-center gap-2 rounded-md border border-border bg-muted/50 px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer whitespace-nowrap"
+            >
+              <Search className="h-3.5 w-3.5" />
+              <span>快捷跳转</span>
+              <kbd className="rounded border border-border bg-background px-1 font-mono text-[10px] text-muted-foreground">
+                ⌘K
+              </kbd>
+            </button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="sm:hidden"
+              aria-label="打开快捷命令面板"
+              onClick={() => setCommandOpen(true)}
+            >
+              <Search className="h-4 w-4" />
+            </Button>
+
             <ThemeSwitcher />
 
             <div className="relative">
@@ -385,6 +412,8 @@ export function DefaultLayout() {
           </div>
         </main>
       </div>
+
+      <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} />
     </div>
   );
 }

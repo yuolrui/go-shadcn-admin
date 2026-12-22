@@ -96,6 +96,22 @@ export interface OperationLogRecord {
   createdAt: string;
 }
 
+export type ConfigGroup = 'site' | 'security' | 'system';
+export type ConfigValueType = 'string' | 'number' | 'boolean' | 'select';
+
+export interface ConfigRecord {
+  id: number;
+  configKey: string;
+  configName: string;
+  configValue: string;
+  group: ConfigGroup;
+  valueType: ConfigValueType;
+  isSystem: boolean;
+  remark: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface DatabaseState {
   seq: {
     users: number;
@@ -104,6 +120,7 @@ export interface DatabaseState {
     dictTypes: number;
     dictItems: number;
     operationLogs: number;
+    configs: number;
   };
   users: UserRecord[];
   roles: RoleRecord[];
@@ -113,4 +130,5 @@ export interface DatabaseState {
   dictTypes: DictTypeRecord[];
   dictItems: DictItemRecord[];
   operationLogs: OperationLogRecord[];
+  configs: ConfigRecord[];
 }

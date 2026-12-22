@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Eye } from 'lucide-react';
+import { Download, Eye } from 'lucide-react';
+import { toast } from 'sonner';
+import { AuthButton } from '@/src/components/business/auth-button';
 import { DataTable } from '@/src/components/business/data-table';
 import { SearchBar } from '@/src/components/business/search-bar';
 import { HttpMethodText, HttpStatusText } from '@/src/components/business/status-text';
@@ -10,8 +12,8 @@ import { Dialog } from '@/src/components/ui/dialog';
 import { Input } from '@/src/components/ui/input';
 import { Label } from '@/src/components/ui/label';
 import { Select } from '@/src/components/ui/select';
-import { apiRequest } from '@/src/lib/request';
-import { formatDateTime, formatPrettyParams } from '@/src/lib/utils';
+import { apiRequest, http } from '@/src/lib/request';
+import { downloadBlob, formatDateTime, formatPrettyParams } from '@/src/lib/utils';
 import type { OperationLogDTO } from '@/src/types';
 
 export function LogPage() {
@@ -27,6 +29,30 @@ export function LogPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [detailLog, setDetailLog] = useState<OperationLogDTO | null>(null);
+  const [exporting, setExporting] = useState(false);
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const res = await http.get<Blob>('/logs/export', {
+        params: {
+          username: filters.username || undefined,
+          path: filters.path || undefined,
+          method: filters.method || undefined,
+          statusCode: filters.statusCode || undefined,
+          startDate: filters.startDate || undefined,
+          endDate: filters.endDate || undefined,
+        },
+        responseType: 'blob',
+      });
+      downloadBlob(res.data, `operation-logs_${new Date().toISOString().slice(0, 10)}.csv`);
+      toast.success('操作日志 CSV 已导出');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '导出失败');
+    } finally {
+      setExporting(false);
+    }
+  };
 
   const logsQuery = useQuery({
     queryKey: ['operation-logs', filters, page, pageSize],
@@ -142,11 +168,24 @@ export function LogPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-foreground">操作日志</h1>
-        <p className="mt-1 text-xs text-muted-foreground">
-          只读审计日志 · 自动记录写操作及导出请求，密码与令牌等敏感字段在入库前已脱敏为 ***
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight text-foreground">操作日志</h1>
+          <p className="mt-1 text-xs text-muted-foreground">
+            只读审计日志 · 自动记录写操作及导出请求，密码与令牌等敏感字段在入库前已脱敏为 ***
+          </p>
+        </div>
+
+        <AuthButton
+          permission="system:log:export"
+          variant="outline"
+          size="sm"
+          disabled={exporting}
+          onClick={() => void handleExport()}
+        >
+          <Download className="h-3.5 w-3.5" />
+          {exporting ? '导出中...' : '导出 CSV'}
+        </AuthButton>
       </div>
 
       <SearchBar

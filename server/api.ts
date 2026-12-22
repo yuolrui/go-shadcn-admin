@@ -8,9 +8,9 @@ import {
   verifyJwt,
   verifyPassword,
 } from './crypto.ts';
-import { getDb, persistDb } from './store.ts';
+import { getConfigNumber, getConfigValue, getDb, persistDb } from './store.ts';
 import { buildMenuTree, collectDescendantIds } from './tree.ts';
-import type { RoleRecord, UserRecord } from './types.ts';
+import type { ConfigRecord, RoleRecord, UserRecord } from './types.ts';
 
 interface AuthContext {
   user: UserRecord;
@@ -147,6 +147,10 @@ function inferActionName(method: string, pathStr: string): string {
   if (pathStr.startsWith('/api/v1/dicts') && pathStr.includes('/items')) {
     return method === 'POST' ? '新增字典项' : method === 'PUT' ? '编辑字典项' : '删除字典项';
   }
+  if (pathStr.includes('/logs/export')) return '导出操作日志 CSV';
+  if (pathStr.startsWith('/api/v1/configs')) {
+    return method === 'POST' ? '新增系统配置' : method === 'PUT' ? '更新系统配置' : '删除系统配置';
+  }
   if (pathStr.startsWith('/api/v1/dicts')) {
     return method === 'POST' ? '新增字典类型' : method === 'PUT' ? '编辑字典类型' : '删除字典类型';
   }
@@ -190,9 +194,10 @@ function appendOperationLog(
     createdAt: new Date().toISOString(),
   });
 
-  // Cap memory/file size gently for long-running preview sessions
-  if (db.operationLogs.length > 2000) {
-    db.operationLogs = db.operationLogs.slice(-2000);
+  // Cap stored audit logs according to dynamic system config
+  const retentionCap = getConfigNumber('sys.log.retentionCap', 2000, 200, 10000);
+  if (db.operationLogs.length > retentionCap) {
+    db.operationLogs = db.operationLogs.slice(-retentionCap);
   }
   persistDb(db);
 }
@@ -203,7 +208,8 @@ function operationLogMiddleware(req: Request, res: Response, next: NextFunction)
     const fullPath = `${req.baseUrl}${req.path}`;
     const shouldLog =
       ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) ||
-      fullPath.endsWith('/users/export');
+      fullPath.endsWith('/users/export') ||
+      fullPath.endsWith('/logs/export');
     if (!shouldLog) return;
     appendOperationLog(req, res.statusCode, Date.now() - startedAt);
   });
@@ -345,9 +351,86 @@ const dictItemSchema = z.object({
   tagStyle: z.enum(['default', 'success', 'warning', 'danger', 'info', 'muted']).optional().default('default'),
 });
 
+const configSchema = z.object({
+  configKey: z
+    .string()
+    .trim()
+    .min(2, '配置键名至少 2 个字符')
+    .max(80)
+    .regex(/^[a-zA-Z0-9._-]+$/, '配置键名仅支持字母、数字、点、下划线和短横线'),
+  configName: z.string().trim().min(1, '请输入配置名称').max(60),
+  configValue: z.string().max(500),
+  group: z.enum(['site', 'security', 'system']).default('system'),
+  valueType: z.enum(['string', 'number', 'boolean', 'select']).default('string'),
+  remark: z.string().trim().max(200).optional().default(''),
+});
+
+function validatePasswordPolicy(password: string): string | null {
+  const minLen = getConfigNumber('sys.security.passwordMinLength', 6, 6, 32);
+  if (password.length < minLen) {
+    return `密码长度至少为 ${minLen} 位（按系统安全策略）`;
+  }
+  if (password.length > 64) {
+    return '密码长度不能超过 64 位';
+  }
+  return null;
+}
+
+function getFilteredLogs(query: Request['query']) {
+  const db = getDb();
+  const username = String(query.username ?? '').trim().toLowerCase();
+  const pathFilter = String(query.path ?? '').trim().toLowerCase();
+  const methodFilter = String(query.method ?? '').trim().toUpperCase();
+  const statusFilter = String(query.statusCode ?? '').trim();
+  const startDate = String(query.startDate ?? '').trim();
+  const endDate = String(query.endDate ?? '').trim();
+
+  return db.operationLogs
+    .filter((log) => {
+      if (
+        username &&
+        !log.username.toLowerCase().includes(username) &&
+        !log.nickname.toLowerCase().includes(username)
+      ) {
+        return false;
+      }
+      if (
+        pathFilter &&
+        !log.path.toLowerCase().includes(pathFilter) &&
+        !log.action.toLowerCase().includes(pathFilter)
+      ) {
+        return false;
+      }
+      if (methodFilter && log.method !== methodFilter) {
+        return false;
+      }
+      if (statusFilter && String(log.statusCode) !== statusFilter) {
+        return false;
+      }
+      if (startDate && log.createdAt.slice(0, 10) < startDate) {
+        return false;
+      }
+      if (endDate && log.createdAt.slice(0, 10) > endDate) {
+        return false;
+      }
+      return true;
+    })
+    .sort((a, b) => b.id - a.id);
+}
+
 export function createApiRouter() {
   const router = express.Router();
   router.use(operationLogMiddleware);
+
+  // ==================== PUBLIC SITE CONFIG ====================
+  router.get('/public/site-config', (_req, res) => {
+    sendResponse(res, 200, 'success', {
+      siteName: getConfigValue('sys.site.name', 'go-shadcn-admin'),
+      siteSubtitle: getConfigValue('sys.site.subtitle', '企业通用后台管理平台'),
+      defaultRange: getConfigValue('sys.ui.defaultRange', '7d') === '30d' ? '30d' : '7d',
+      passwordMinLength: getConfigNumber('sys.security.passwordMinLength', 6, 6, 32),
+    });
+  });
 
   // ==================== AUTH (Public & Authenticated) ====================
   router.post('/auth/login', (req, res) => {
@@ -368,18 +451,22 @@ export function createApiRouter() {
     }
 
     const db = getDb();
+    const maxAttempts = getConfigNumber('sys.security.loginMaxAttempts', LOGIN_MAX_ATTEMPTS, 3, 20);
+    const lockMinutes = getConfigNumber('sys.security.loginLockMinutes', LOGIN_LOCK_MINUTES, 1, 120);
+    const expireHours = getConfigNumber('sys.security.jwtExpireHours', 8, 1, 168);
+
     const user = db.users.find((u) => u.username === username && !u.deletedAt);
     if (!user || !verifyPassword(password, user.passwordHash)) {
       const nextCount = (lockInfo?.count ?? 0) + 1;
-      if (nextCount >= LOGIN_MAX_ATTEMPTS) {
+      if (nextCount >= maxAttempts) {
         loginFailures.set(key, {
           count: 0,
-          lockedUntil: now + LOGIN_LOCK_MINUTES * 60_000,
+          lockedUntil: now + lockMinutes * 60_000,
         });
-        sendResponse(res, 429, `连续失败 ${LOGIN_MAX_ATTEMPTS} 次，账号已临时锁定 ${LOGIN_LOCK_MINUTES} 分钟`, null);
+        sendResponse(res, 429, `连续失败 ${maxAttempts} 次，账号已临时锁定 ${lockMinutes} 分钟`, null);
       } else {
         loginFailures.set(key, { count: nextCount, lockedUntil: 0 });
-        sendResponse(res, 401, `用户名或密码错误（剩余 ${LOGIN_MAX_ATTEMPTS - nextCount} 次机会）`, null);
+        sendResponse(res, 401, `用户名或密码错误（剩余 ${maxAttempts - nextCount} 次机会）`, null);
       }
       return;
     }
@@ -390,7 +477,7 @@ export function createApiRouter() {
     }
 
     loginFailures.delete(key);
-    const { token, expiresIn } = signJwt(user.id, user.username);
+    const { token, expiresIn } = signJwt(user.id, user.username, expireHours);
     req.logMeta = { action: '账号登录' };
     // Attach minimal auth info so operation log records actual user
     const details = getUserAuthDetails(user.id);
@@ -491,6 +578,11 @@ export function createApiRouter() {
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
       sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const policyErr = validatePasswordPolicy(parsed.data.newPassword);
+    if (policyErr) {
+      sendResponse(res, 400, policyErr, null);
       return;
     }
     const db = getDb();
@@ -636,6 +728,11 @@ export function createApiRouter() {
     const parsed = createUserSchema.safeParse(req.body);
     if (!parsed.success) {
       sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const policyErr = validatePasswordPolicy(parsed.data.password);
+    if (policyErr) {
+      sendResponse(res, 400, policyErr, null);
       return;
     }
     const db = getDb();
@@ -804,6 +901,11 @@ export function createApiRouter() {
     const parsed = z.object({ password: passwordStrengthSchema }).safeParse(req.body);
     if (!parsed.success) {
       sendResponse(res, 400, parsed.error.issues[0]?.message ?? '密码格式不正确', null);
+      return;
+    }
+    const policyErr = validatePasswordPolicy(parsed.data.password);
+    if (policyErr) {
+      sendResponse(res, 400, policyErr, null);
       return;
     }
     const db = getDb();
@@ -1238,45 +1340,174 @@ export function createApiRouter() {
     sendResponse(res, 200, '字典项已删除', null);
   });
 
-  // ==================== OPERATION LOGS (Read-only!) ====================
-  router.get('/logs', requirePermission('system:log:list'), (req, res) => {
+  // ==================== SYSTEM CONFIGS ====================
+  router.get('/configs', requirePermission('system:config:list'), (req, res) => {
     const db = getDb();
-    const { page, pageSize } = parsePagination(req.query);
-    const username = String(req.query.username ?? '').trim().toLowerCase();
-    const pathFilter = String(req.query.path ?? '').trim().toLowerCase();
-    const methodFilter = String(req.query.method ?? '').trim().toUpperCase();
-    const statusFilter = String(req.query.statusCode ?? '').trim();
-    const startDate = String(req.query.startDate ?? '').trim();
-    const endDate = String(req.query.endDate ?? '').trim();
+    const keyword = String(req.query.keyword ?? '').trim().toLowerCase();
+    const group = String(req.query.group ?? '').trim();
 
-    const filtered = db.operationLogs
-      .filter((log) => {
-        if (
-          username &&
-          !log.username.toLowerCase().includes(username) &&
-          !log.nickname.toLowerCase().includes(username)
-        ) {
-          return false;
-        }
-        if (pathFilter && !log.path.toLowerCase().includes(pathFilter) && !log.action.toLowerCase().includes(pathFilter)) {
-          return false;
-        }
-        if (methodFilter && log.method !== methodFilter) {
-          return false;
-        }
-        if (statusFilter && String(log.statusCode) !== statusFilter) {
-          return false;
-        }
-        if (startDate && log.createdAt.slice(0, 10) < startDate) {
-          return false;
-        }
-        if (endDate && log.createdAt.slice(0, 10) > endDate) {
-          return false;
+    const filtered = db.configs
+      .filter((c) => {
+        if (group && c.group !== group) return false;
+        if (keyword) {
+          return (
+            c.configKey.toLowerCase().includes(keyword) ||
+            c.configName.toLowerCase().includes(keyword) ||
+            c.remark.toLowerCase().includes(keyword)
+          );
         }
         return true;
       })
-      .sort((a, b) => b.id - a.id);
+      .sort((a, b) => a.id - b.id);
 
+    sendResponse(res, 200, 'success', filtered, filtered.length);
+  });
+
+  router.post('/configs', requirePermission('system:config:create'), (req, res) => {
+    const parsed = configSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const db = getDb();
+    if (db.configs.some((c) => c.configKey === parsed.data.configKey)) {
+      sendResponse(res, 409, '配置键名已存在', null);
+      return;
+    }
+    const now = new Date().toISOString();
+    db.seq.configs += 1;
+    const created: ConfigRecord = {
+      id: db.seq.configs,
+      ...parsed.data,
+      isSystem: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.configs.push(created);
+    persistDb(db);
+    sendResponse(res, 200, '配置已新增', created);
+  });
+
+  router.put('/configs/:id', requirePermission('system:config:update'), (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = configSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const db = getDb();
+    const target = db.configs.find((c) => c.id === id);
+    if (!target) {
+      sendResponse(res, 404, '配置项不存在', null);
+      return;
+    }
+    // Validate built-in numeric ranges to prevent breaking auth/retention
+    if (target.valueType === 'number') {
+      const n = Number(parsed.data.configValue);
+      if (!Number.isFinite(n) || n < 1) {
+        sendResponse(res, 400, '数值型配置必须为大于 0 的数字', null);
+        return;
+      }
+    }
+    if (target.configKey === 'sys.security.passwordMinLength') {
+      const n = Number(parsed.data.configValue);
+      if (n < 6 || n > 32) {
+        sendResponse(res, 400, '密码最小长度需在 6 到 32 之间', null);
+        return;
+      }
+    }
+    if (target.configKey === 'sys.security.jwtExpireHours') {
+      const n = Number(parsed.data.configValue);
+      if (n < 1 || n > 168) {
+        sendResponse(res, 400, '令牌有效期需在 1 到 168 小时之间', null);
+        return;
+      }
+    }
+    if (target.configKey === 'sys.security.loginMaxAttempts') {
+      const n = Number(parsed.data.configValue);
+      if (n < 3 || n > 20) {
+        sendResponse(res, 400, '最大失败次数需在 3 到 20 之间', null);
+        return;
+      }
+    }
+    if (target.configKey === 'sys.log.retentionCap') {
+      const n = Number(parsed.data.configValue);
+      if (n < 200 || n > 10000) {
+        sendResponse(res, 400, '日志保留上限需在 200 到 10000 之间', null);
+        return;
+      }
+    }
+
+    if (!target.isSystem && db.configs.some((c) => c.id !== id && c.configKey === parsed.data.configKey)) {
+      sendResponse(res, 409, '配置键名已存在', null);
+      return;
+    }
+
+    target.configName = parsed.data.configName;
+    target.configValue = parsed.data.configValue;
+    target.remark = parsed.data.remark;
+    if (!target.isSystem) {
+      target.configKey = parsed.data.configKey;
+      target.group = parsed.data.group;
+      target.valueType = parsed.data.valueType;
+    }
+    target.updatedAt = new Date().toISOString();
+    persistDb(db);
+    sendResponse(res, 200, '配置已更新', target);
+  });
+
+  router.delete('/configs/:id', requirePermission('system:config:delete'), (req, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const idx = db.configs.findIndex((c) => c.id === id);
+    if (idx === -1) {
+      sendResponse(res, 404, '配置项不存在', null);
+      return;
+    }
+    if (db.configs[idx].isSystem) {
+      sendResponse(res, 403, '系统内置参数不可删除', null);
+      return;
+    }
+    db.configs.splice(idx, 1);
+    persistDb(db);
+    sendResponse(res, 200, '配置已删除', null);
+  });
+
+  // ==================== OPERATION LOGS (Read-only + CSV Export!) ====================
+  router.get('/logs/export', requirePermission('system:log:export'), (req, res) => {
+    const filtered = getFilteredLogs(req.query);
+    const header = ['ID', '操作人', '账号', '动作', '方法', '请求路径', '状态码', '耗时(ms)', '来源 IP', '操作时间', '脱敏参数'];
+    const lines = [header.map(sanitizeCsvCell).join(',')];
+
+    for (const log of filtered) {
+      lines.push(
+        [
+          log.id,
+          log.nickname,
+          log.username,
+          log.action,
+          log.method,
+          log.path,
+          log.statusCode,
+          log.durationMs,
+          log.ip,
+          log.createdAt,
+          log.params,
+        ]
+          .map(sanitizeCsvCell)
+          .join(','),
+      );
+    }
+
+    const csv = `\uFEFF${lines.join('\r\n')}`;
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="operation-logs.csv"');
+    res.status(200).send(csv);
+  });
+
+  router.get('/logs', requirePermission('system:log:list'), (req, res) => {
+    const { page, pageSize } = parsePagination(req.query);
+    const filtered = getFilteredLogs(req.query);
     const start = (page - 1) * pageSize;
     const paged = filtered.slice(start, start + pageSize);
     sendResponse(res, 200, 'success', paged, filtered.length);

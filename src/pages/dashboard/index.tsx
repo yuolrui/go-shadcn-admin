@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import {
@@ -26,14 +26,20 @@ import {
   TableHeader,
   TableRow,
 } from '@/src/components/ui/table';
+import { useSiteConfig } from '@/src/hooks/use-site-config';
 import { useTheme } from '@/src/hooks/use-theme';
 import { apiRequest } from '@/src/lib/request';
 import { cn, formatShortTime } from '@/src/lib/utils';
 import type { DashboardSummaryDTO } from '@/src/types';
 
 export function DashboardPage() {
-  const [range, setRange] = useState<'7d' | '30d'>('7d');
+  const { config: siteConfig } = useSiteConfig();
+  const [range, setRange] = useState<'7d' | '30d'>(siteConfig.defaultRange);
   const { primaryColor, chartPalette } = useTheme();
+
+  useEffect(() => {
+    setRange(siteConfig.defaultRange);
+  }, [siteConfig.defaultRange]);
 
   const { data, isLoading, isFetching, refetch, dataUpdatedAt } = useQuery({
     queryKey: ['dashboard-summary', range],

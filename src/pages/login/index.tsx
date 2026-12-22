@@ -9,6 +9,7 @@ import { ThemeSwitcher } from '@/src/components/business/theme-switcher';
 import { Button } from '@/src/components/ui/button';
 import { Input } from '@/src/components/ui/input';
 import { Label } from '@/src/components/ui/label';
+import { useSiteConfig } from '@/src/hooks/use-site-config';
 import { useTheme } from '@/src/hooks/use-theme';
 import { loginFormSchema } from '@/src/lib/schemas';
 import { useAuth } from '@/src/stores/auth-store';
@@ -24,6 +25,7 @@ const DEMO_ACCOUNTS = [
 export function LoginPage() {
   const { login, isLoading } = useAuth();
   const { brandSurfaceColor, primaryColor } = useTheme();
+  const { config: siteConfig } = useSiteConfig();
   const navigate = useNavigate();
   const location = useLocation();
   const [showPassword, setShowPassword] = useState(false);
@@ -95,12 +97,12 @@ export function LoginPage() {
           <div className="flex h-8 w-8 items-center justify-center rounded-md bg-zinc-100 text-zinc-950">
             <Shield className="h-4 w-4" />
           </div>
-          <span className="text-base font-semibold tracking-tight">go-shadcn-admin</span>
+          <span className="text-base font-semibold tracking-tight">{siteConfig.siteName}</span>
         </div>
 
         <div className="relative max-w-md space-y-5">
           <h1 className="text-3xl font-semibold leading-tight tracking-tight text-balance">
-            企业通用后台管理平台
+            {siteConfig.siteSubtitle}
           </h1>
           <p className="text-sm leading-relaxed text-zinc-400">
             面向中小型与企业内部系统的轻量级 RBAC 后台骨架。完整实现用户、角色、动态菜单、字典配置与全链路操作审计，支持 Docker Compose 一键容器化交付。

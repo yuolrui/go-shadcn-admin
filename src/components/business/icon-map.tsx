@@ -6,6 +6,7 @@ import {
   ScrollText,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   UserCircle,
   Users,
   type LucideIcon,
@@ -19,6 +20,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   GitFork,
   BookMarked,
   ScrollText,
+  SlidersHorizontal,
   UserCircle,
 };
 

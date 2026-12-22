@@ -50,9 +50,14 @@ function base64UrlDecode(input: string): string {
   return Buffer.from(padded, 'base64').toString('utf8');
 }
 
-export function signJwt(userId: number, username: string): { token: string; expiresIn: number; jti: string } {
+export function signJwt(
+  userId: number,
+  username: string,
+  expireHoursOverride?: number,
+): { token: string; expiresIn: number; jti: string } {
   const now = Math.floor(Date.now() / 1000);
-  const expiresIn = JWT_EXPIRE_HOURS * 3600;
+  const hours = Math.min(168, Math.max(1, Number(expireHoursOverride) || JWT_EXPIRE_HOURS));
+  const expiresIn = hours * 3600;
   const jti = crypto.randomUUID();
 
   const header = base64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));

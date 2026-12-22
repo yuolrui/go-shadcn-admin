@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { hashPassword } from './crypto.ts';
 import type {
+  ConfigRecord,
   DatabaseState,
   DictItemRecord,
   DictTypeRecord,
@@ -21,6 +22,176 @@ function daysAgoIso(daysAgo: number, hourOffset = 10, minuteOffset = 15): string
   d.setUTCDate(d.getUTCDate() - daysAgo);
   d.setUTCHours(hourOffset, minuteOffset, 0, 0);
   return d.toISOString();
+}
+
+function createDefaultConfigs(baseTime: string): ConfigRecord[] {
+  return [
+    {
+      id: 1,
+      configKey: 'sys.site.name',
+      configName: '站点名称',
+      configValue: 'go-shadcn-admin',
+      group: 'site',
+      valueType: 'string',
+      isSystem: true,
+      remark: '展示在登录页、侧边栏顶部与浏览器标签页标题',
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 2,
+      configKey: 'sys.site.subtitle',
+      configName: '站点副标题',
+      configValue: '企业通用后台管理平台',
+      group: 'site',
+      valueType: 'string',
+      isSystem: true,
+      remark: '展示在登录页品牌区域主标题',
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 3,
+      configKey: 'sys.ui.defaultRange',
+      configName: '大盘默认时间跨度',
+      configValue: '7d',
+      group: 'site',
+      valueType: 'select',
+      isSystem: true,
+      remark: '可选 7d（近 7 天）或 30d（近 30 天）',
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 4,
+      configKey: 'sys.security.jwtExpireHours',
+      configName: '令牌有效期（小时）',
+      configValue: String(Math.max(1, Number(process.env.JWT_EXPIRE_HOURS) || 8)),
+      group: 'security',
+      valueType: 'number',
+      isSystem: true,
+      remark: '新签发 JWT Access Token 的有效时长（1-168 小时）',
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 5,
+      configKey: 'sys.security.loginMaxAttempts',
+      configName: '登录最大失败次数',
+      configValue: String(Math.max(3, Number(process.env.LOGIN_MAX_ATTEMPTS) || 5)),
+      group: 'security',
+      valueType: 'number',
+      isSystem: true,
+      remark: '同一账号 + IP 连续输错密码达到阈值后触发临时锁定',
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 6,
+      configKey: 'sys.security.loginLockMinutes',
+      configName: '登录锁定时长（分钟）',
+      configValue: String(Math.max(1, Number(process.env.LOGIN_LOCK_MINUTES) || 10)),
+      group: 'security',
+      valueType: 'number',
+      isSystem: true,
+      remark: '触发登录失败锁定后需等待的分钟数',
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 7,
+      configKey: 'sys.security.passwordMinLength',
+      configName: '密码最小长度',
+      configValue: '6',
+      group: 'security',
+      valueType: 'number',
+      isSystem: true,
+      remark: '新建用户、重置密码与个人中心修改密码时的最短长度校验',
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 8,
+      configKey: 'sys.log.retentionCap',
+      configName: '操作日志保留上限',
+      configValue: '2000',
+      group: 'system',
+      valueType: 'number',
+      isSystem: true,
+      remark: '本地预览存储中保留的最近审计日志条数（200-10000）',
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+  ];
+}
+
+function createPhase2ConfigMenus(baseTime: string): MenuRecord[] {
+  return [
+    {
+      id: 70,
+      parentId: 2,
+      name: '系统配置',
+      type: 'menu',
+      path: '/system/configs',
+      component: 'pages/config',
+      icon: 'SlidersHorizontal',
+      permissionKey: 'system:config:list',
+      sort: 6,
+      hidden: false,
+      keepAlive: true,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 71,
+      parentId: 70,
+      name: '新增配置',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:config:create',
+      sort: 1,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 72,
+      parentId: 70,
+      name: '修改配置',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:config:update',
+      sort: 2,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 73,
+      parentId: 70,
+      name: '删除配置',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:config:delete',
+      sort: 3,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+  ];
 }
 
 function createInitialSeed(): DatabaseState {
@@ -496,14 +667,16 @@ function createInitialSeed(): DatabaseState {
       createdAt: baseTime,
       updatedAt: baseTime,
     },
+    // System Configs (Phase 2)
+    ...createPhase2ConfigMenus(baseTime),
   ];
 
   // Role -> Menu bindings
   const roleMenus: RoleMenuRecord[] = [
     // super_admin gets all menus
     ...menus.map((m) => ({ roleId: 1, menuId: m.id })),
-    // ops_admin: dashboard, users (all except delete), dicts (all), profile
-    ...[1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60].map((menuId) => ({ roleId: 2, menuId })),
+    // ops_admin: dashboard, users (all except delete), dicts (all), configs (list/update), logs, profile
+    ...[1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72].map((menuId) => ({ roleId: 2, menuId })),
     // auditor: dashboard, dicts (read), logs (read + export), profile
     ...[1, 2, 40, 50, 51, 60].map((menuId) => ({ roleId: 3, menuId })),
     // user_viewer: dashboard, users (read ONLY), profile — tests RBAC 403 enforcement!
@@ -632,14 +805,17 @@ function createInitialSeed(): DatabaseState {
     }
   }
 
+  const configs = createDefaultConfigs(baseTime);
+
   return {
     seq: {
       users: users.length,
       roles: roles.length,
-      menus: 60,
+      menus: 73,
       dictTypes: dictTypes.length,
       dictItems: dictItems.length,
       operationLogs: operationLogs.length,
+      configs: configs.length,
     },
     users,
     roles,
@@ -649,10 +825,49 @@ function createInitialSeed(): DatabaseState {
     dictTypes,
     dictItems,
     operationLogs,
+    configs,
   };
 }
 
 let cachedDb: DatabaseState | null = null;
+
+function ensurePhase2Migrations(state: DatabaseState): boolean {
+  let dirty = false;
+  const now = new Date().toISOString();
+
+  if (!Array.isArray(state.configs)) {
+    state.configs = createDefaultConfigs(now);
+    state.seq.configs = state.configs.length;
+    dirty = true;
+  }
+  if (typeof state.seq.configs !== 'number') {
+    state.seq.configs = state.configs.reduce((max, c) => Math.max(max, c.id), 0);
+    dirty = true;
+  }
+
+  // Ensure System Config menu items exist for existing stores
+  const hasConfigMenu = state.menus.some((m) => m.path === '/system/configs');
+  if (!hasConfigMenu) {
+    const configMenus = createPhase2ConfigMenus(now);
+    for (const cm of configMenus) {
+      if (!state.menus.some((m) => m.id === cm.id)) {
+        state.menus.push(cm);
+      }
+      if (!state.roleMenus.some((rm) => rm.roleId === 1 && rm.menuId === cm.id)) {
+        state.roleMenus.push({ roleId: 1, menuId: cm.id });
+      }
+    }
+    for (const mid of [70, 72]) {
+      if (!state.roleMenus.some((rm) => rm.roleId === 2 && rm.menuId === mid)) {
+        state.roleMenus.push({ roleId: 2, menuId: mid });
+      }
+    }
+    state.seq.menus = Math.max(state.seq.menus, 73);
+    dirty = true;
+  }
+
+  return dirty;
+}
 
 export function getDb(): DatabaseState {
   if (cachedDb) return cachedDb;
@@ -662,7 +877,9 @@ export function getDb(): DatabaseState {
       const raw = fs.readFileSync(STORE_PATH, 'utf8');
       const parsed = JSON.parse(raw) as DatabaseState;
       if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.roles)) {
+        const migrated = ensurePhase2Migrations(parsed);
         cachedDb = parsed;
+        if (migrated) persistDb(cachedDb);
         return cachedDb;
       }
     }
@@ -673,6 +890,19 @@ export function getDb(): DatabaseState {
   cachedDb = createInitialSeed();
   persistDb(cachedDb);
   return cachedDb;
+}
+
+export function getConfigValue(key: string, fallback = ''): string {
+  const db = getDb();
+  const found = db.configs.find((c) => c.configKey === key);
+  return found ? found.configValue : fallback;
+}
+
+export function getConfigNumber(key: string, fallback: number, min: number, max: number): number {
+  const raw = getConfigValue(key, String(fallback));
+  const num = Number.parseInt(raw, 10);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, num));
 }
 
 export function persistDb(state: DatabaseState = getDb()): void {
