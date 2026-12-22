@@ -195,3 +195,24 @@ type NoticeRead struct {
 }
 
 func (NoticeRead) TableName() string { return "notice_reads" }
+
+type UserSession struct {
+	JTI          string     `gorm:"column:jti;size:64;primaryKey" json:"jti"`
+	UserID       int64      `gorm:"column:user_id;not null;index" json:"userId"`
+	Username     string     `gorm:"column:username;size:50;not null;default:''" json:"username"`
+	Nickname     string     `gorm:"column:nickname;size:60;not null;default:''" json:"nickname"`
+	DeptID       *int64     `gorm:"column:dept_id" json:"deptId"`
+	IP           string     `gorm:"column:ip;size:64;not null;default:''" json:"ip"`
+	UserAgent    string     `gorm:"column:user_agent;size:512;not null;default:''" json:"userAgent"`
+	Browser      string     `gorm:"column:browser;size:64;not null;default:''" json:"browser"`
+	OS           string     `gorm:"column:os;size:64;not null;default:''" json:"os"`
+	LoginAt      time.Time  `gorm:"column:login_at;not null" json:"loginAt"`
+	LastActiveAt time.Time  `gorm:"column:last_active_at;not null;index" json:"lastActiveAt"`
+	ExpiresAt    time.Time  `gorm:"column:expires_at;not null;index" json:"expiresAt"`
+	RevokedAt    *time.Time `gorm:"column:revoked_at" json:"revokedAt"`
+	RevokedBy    string     `gorm:"column:revoked_by;size:50;not null;default:''" json:"revokedBy"`
+	Status       string     `gorm:"column:status;size:16;not null;default:'active';index" json:"status"`
+}
+
+func (UserSession) TableName() string { return "user_sessions" }
+

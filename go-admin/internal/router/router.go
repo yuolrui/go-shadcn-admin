@@ -49,6 +49,8 @@ func New(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	authed.GET("/auth/profile", h.GetProfile)
 	authed.PUT("/auth/profile", h.UpdateProfile)
 	authed.PUT("/auth/password", h.ChangePassword)
+	authed.GET("/auth/sessions", h.MySessions)
+	authed.DELETE("/auth/sessions/:jti", h.RevokeMySession(jwtMgr))
 
 	// Dashboard
 	authed.GET("/dashboard/summary", h.DashboardSummary)
@@ -124,6 +126,12 @@ func New(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	authed.PUT("/notices/:id", middleware.RequirePermission("system:notice:update"), h.UpdateNotice)
 	authed.PATCH("/notices/:id/status", middleware.RequirePermission("system:notice:publish"), h.ToggleNoticeStatus)
 	authed.DELETE("/notices/:id", middleware.RequirePermission("system:notice:delete"), h.DeleteNotice)
+
+	// Active sessions & force logout
+	authed.GET("/sessions/stats", middleware.RequirePermission("system:session:list"), h.SessionStats)
+	authed.GET("/sessions", middleware.RequirePermission("system:session:list"), h.ListSessions)
+	authed.POST("/sessions/user/:userId/revoke-all", middleware.RequirePermission("system:session:revoke"), h.RevokeUserSessions(jwtMgr))
+	authed.DELETE("/sessions/:jti", middleware.RequirePermission("system:session:revoke"), h.RevokeSession(jwtMgr))
 
 	r.NoRoute(func(c *gin.Context) {
 		response.Fail(c, http.StatusNotFound, "接口不存在")

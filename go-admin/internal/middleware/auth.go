@@ -40,6 +40,12 @@ func JWTAuth(jwtMgr *jwtutil.Manager, authSvc *service.AuthService) gin.HandlerF
 			return
 		}
 
+		if !authSvc.CheckAndTouchSession(claims.JTI) {
+			response.Fail(c, 401, "当前会话已被强制下线或已过期，请重新登录")
+			c.Abort()
+			return
+		}
+
 		ctx, err := authSvc.LoadAuthContext(claims.UserID)
 		if err != nil || ctx.User.Status != 1 {
 			response.Fail(c, 401, "账号不存在或已被禁用")

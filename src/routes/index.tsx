@@ -13,6 +13,7 @@ import { MenuPage } from '@/src/pages/menu';
 import { NoticePage } from '@/src/pages/notice';
 import { ProfilePage } from '@/src/pages/profile';
 import { RolePage } from '@/src/pages/role';
+import { SessionPage } from '@/src/pages/session';
 import { UserPage } from '@/src/pages/user';
 import { RequireAuth, RequirePermission } from './guard';
 
@@ -96,6 +97,14 @@ export function AppRoutes() {
           element={
             <RequirePermission permission="system:notice:list">
               <NoticePage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/system/sessions"
+          element={
+            <RequirePermission permission="system:session:list">
+              <SessionPage />
             </RequirePermission>
           }
         />

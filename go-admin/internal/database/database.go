@@ -50,6 +50,7 @@ func Connect(cfg *config.Config, log *zap.Logger) (*gorm.DB, error) {
 		&model.Notice{},
 		&model.NoticeDepartment{},
 		&model.NoticeRead{},
+		&model.UserSession{},
 	); err != nil {
 		return nil, fmt.Errorf("auto migrate: %w", err)
 	}
@@ -141,6 +142,8 @@ func seedIfEmpty(db *gorm.DB, log *zap.Logger) error {
 			{ID: 92, ParentID: 90, Name: "编辑公告", Type: "button", PermissionKey: "system:notice:update", Sort: 2, Status: 1},
 			{ID: 93, ParentID: 90, Name: "删除公告", Type: "button", PermissionKey: "system:notice:delete", Sort: 3, Status: 1},
 			{ID: 94, ParentID: 90, Name: "发布公告", Type: "button", PermissionKey: "system:notice:publish", Sort: 4, Status: 1},
+			{ID: 100, ParentID: 2, Name: "在线会话", Type: "menu", Path: "/system/sessions", Component: "pages/session", Icon: "MonitorCheck", PermissionKey: "system:session:list", Sort: 8, Status: 1, KeepAlive: true},
+			{ID: 101, ParentID: 100, Name: "强退会话", Type: "button", PermissionKey: "system:session:revoke", Sort: 1, Status: 1},
 		}
 		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&menus).Error; err != nil {
 			return err
@@ -151,10 +154,10 @@ func seedIfEmpty(db *gorm.DB, log *zap.Logger) error {
 		for _, m := range menus {
 			roleMenus = append(roleMenus, model.RoleMenu{RoleID: 1, MenuID: m.ID})
 		}
-		for _, mid := range []int64{1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94} {
+		for _, mid := range []int64{1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94, 100, 101} {
 			roleMenus = append(roleMenus, model.RoleMenu{RoleID: 2, MenuID: mid})
 		}
-		for _, mid := range []int64{1, 2, 40, 50, 51, 60, 90} {
+		for _, mid := range []int64{1, 2, 40, 50, 51, 60, 90, 100} {
 			roleMenus = append(roleMenus, model.RoleMenu{RoleID: 3, MenuID: mid})
 		}
 		for _, mid := range []int64{1, 2, 10, 60} {

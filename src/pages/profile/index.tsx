@@ -1,24 +1,31 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Laptop, LogOut, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { ConfirmDialog } from '@/src/components/business/confirm-dialog';
+import { StatusText } from '@/src/components/business/status-text';
 import { Button } from '@/src/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/src/components/ui/card';
 import { Input } from '@/src/components/ui/input';
 import { Label } from '@/src/components/ui/label';
 import { Select } from '@/src/components/ui/select';
+import { Skeleton } from '@/src/components/ui/skeleton';
 import { apiRequest } from '@/src/lib/request';
 import { changePasswordSchema, profileFormSchema } from '@/src/lib/schemas';
 import { formatDateTime } from '@/src/lib/utils';
 import { useAuth } from '@/src/stores/auth-store';
+import type { SessionDTO } from '@/src/types';
 
 type ProfileFormValues = z.infer<typeof profileFormSchema>;
 type PasswordFormValues = z.infer<typeof changePasswordSchema>;
 
 export function ProfilePage() {
-  const { user, roles, dataScope, refreshProfile } = useAuth();
+  const queryClient = useQueryClient();
+  const { user, roles, dataScope, refreshProfile, logout } = useAuth();
+  const [revokeTarget, setRevokeTarget] = useState<SessionDTO | null>(null);
 
   const profileForm = useForm<ProfileFormValues>({
     resolver: zodResolver(profileFormSchema),
@@ -46,6 +53,11 @@ export function ProfilePage() {
     defaultValues: { oldPassword: '', newPassword: '', confirmPassword: '' },
   });
 
+  const sessionsQuery = useQuery({
+    queryKey: ['auth', 'sessions'],
+    queryFn: () => apiRequest<SessionDTO[]>('get', '/auth/sessions'),
+  });
+
   const updateProfileMutation = useMutation({
     mutationFn: (values: ProfileFormValues) =>
       apiRequest('put', '/auth/profile', { data: values }),
@@ -68,11 +80,30 @@ export function ProfilePage() {
     onError: (err: Error) => toast.error(err.message),
   });
 
+  const revokeMySessionMutation = useMutation({
+    mutationFn: (session: SessionDTO) =>
+      apiRequest<null>('delete', `/auth/sessions/${encodeURIComponent(session.jti)}`),
+    onSuccess: async (_res, session) => {
+      setRevokeTarget(null);
+      if (session.isCurrent) {
+        toast.success('当前设备已下线，请重新登录');
+        await logout();
+        return;
+      }
+      toast.success('设备会话已下线');
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['auth', 'sessions'] }),
+        queryClient.invalidateQueries({ queryKey: ['sessions'] }),
+      ]);
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-xl font-semibold tracking-tight text-foreground">个人中心</h1>
-        <p className="mt-1 text-xs text-muted-foreground">查看账号信息、更新联系资料或修改登录密码</p>
+        <p className="mt-1 text-xs text-muted-foreground">查看账号信息、更新联系资料、修改密码或管理活跃登录设备</p>
       </div>
 
       <div className="grid gap-5 lg:grid-cols-12">
@@ -214,6 +245,100 @@ export function ProfilePage() {
           </Card>
         </div>
       </div>
+
+      {/* Self-service active sessions */}
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between gap-4 space-y-0">
+          <div>
+            <CardTitle>我的活跃登录设备</CardTitle>
+            <CardDescription className="mt-1">查看本人近期登录记录并可随时下线可疑设备</CardDescription>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={sessionsQuery.isFetching}
+            onClick={() => void sessionsQuery.refetch()}
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${sessionsQuery.isFetching ? 'animate-spin' : ''}`} />
+            刷新
+          </Button>
+        </CardHeader>
+        <CardContent>
+          {sessionsQuery.isLoading ? (
+            <div className="space-y-3">
+              <Skeleton className="h-14 w-full" />
+              <Skeleton className="h-14 w-full" />
+            </div>
+          ) : (sessionsQuery.data?.data ?? []).length === 0 ? (
+            <div className="py-8 text-center text-xs text-muted-foreground">暂无登录设备记录</div>
+          ) : (
+            <div className="divide-y divide-border">
+              {(sessionsQuery.data?.data ?? []).map((s) => (
+                <div key={s.jti} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                  <div className="flex items-start gap-3">
+                    <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted/40 text-muted-foreground">
+                      <Laptop className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <span className="font-medium text-foreground">
+                          {s.browser || '未知浏览器'} · {s.os || '未知系统'}
+                        </span>
+                        {s.isCurrent ? (
+                          <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                            当前设备
+                          </span>
+                        ) : null}
+                        <StatusText
+                          label={s.status === 'active' ? '在线中' : s.status === 'revoked' ? '已下线' : '已过期'}
+                          tone={s.status === 'active' ? 'success' : s.status === 'revoked' ? 'danger' : 'muted'}
+                        />
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground font-mono tabular-nums">
+                        <span>IP: {s.ip || '-'}</span>
+                        <span>会话: {s.jtiShort}</span>
+                        <span>最近活跃: {formatDateTime(s.lastActiveAt)}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {s.status === 'active' ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-7 px-2.5 text-xs text-destructive hover:text-destructive"
+                      onClick={() => setRevokeTarget(s)}
+                    >
+                      <LogOut className="h-3 w-3" />
+                      下线
+                    </Button>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <ConfirmDialog
+        open={revokeTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !revokeMySessionMutation.isPending) setRevokeTarget(null);
+        }}
+        destructive
+        loading={revokeMySessionMutation.isPending}
+        title="下线登录设备"
+        confirmLabel="确认下线"
+        description={
+          revokeTarget?.isCurrent
+            ? '确定要下线当前设备吗？下线后需重新登录。'
+            : `确定要下线设备「${revokeTarget?.browser || '未知浏览器'} · ${revokeTarget?.os || '未知系统'}」(${revokeTarget?.ip || '-'}) 吗？`
+        }
+        onConfirm={() => {
+          if (revokeTarget) revokeMySessionMutation.mutate(revokeTarget);
+        }}
+      />
     </div>
   );
 }
+

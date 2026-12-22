@@ -10,7 +10,7 @@ import {
 } from './crypto.ts';
 import { getConfigNumber, getConfigValue, getDb, persistDb } from './store.ts';
 import { buildDeptTree, buildMenuTree, collectDeptDescendantIds, collectDescendantIds } from './tree.ts';
-import type { ConfigRecord, DataScope, DeptRecord, NoticeRecord, RoleRecord, UserRecord } from './types.ts';
+import type { ConfigRecord, DataScope, DeptRecord, NoticeRecord, RoleRecord, SessionRecord, UserRecord } from './types.ts';
 
 const DATA_SCOPE_LABELS: Record<DataScope, string> = {
   all: '全部数据',
@@ -133,6 +133,47 @@ const loginFailures = new Map<string, { count: number; lockedUntil: number }>();
 
 const LOGIN_MAX_ATTEMPTS = Math.max(3, Number(process.env.LOGIN_MAX_ATTEMPTS) || 5);
 const LOGIN_LOCK_MINUTES = Math.max(1, Number(process.env.LOGIN_LOCK_MINUTES) || 10);
+
+function parseUserAgentSummary(ua: string): { browser: string; os: string } {
+  const s = ua || '';
+  let browser = '未知浏览器';
+  if (/Edg\//i.test(s)) browser = 'Edge';
+  else if (/Chrome\//i.test(s)) browser = 'Chrome';
+  else if (/Firefox\//i.test(s)) browser = 'Firefox';
+  else if (/Safari\//i.test(s) && !/Chrome\//i.test(s)) browser = 'Safari';
+  else if (/curl/i.test(s)) browser = 'curl';
+  else if (/node|undici/i.test(s)) browser = 'HTTP Client';
+
+  let os = '未知系统';
+  if (/Windows NT/i.test(s)) os = 'Windows';
+  else if (/Mac OS X|Macintosh/i.test(s)) os = 'macOS';
+  else if (/Android/i.test(s)) os = 'Android';
+  else if (/iPhone|iPad|iOS/i.test(s)) os = 'iOS';
+  else if (/Linux/i.test(s)) os = 'Linux';
+  return { browser, os };
+}
+
+function revokeUserSessions(userId: number, revokedBy: string, exceptJti?: string): number {
+  const db = getDb();
+  const now = new Date().toISOString();
+  let count = 0;
+  for (const s of db.sessions) {
+    if (s.userId === userId && s.status === 'active' && (!exceptJti || s.jti !== exceptJti)) {
+      s.status = 'revoked';
+      s.revokedAt = now;
+      s.revokedBy = revokedBy;
+      revokedTokens.add(s.jti);
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function computeSessionEffectiveStatus(s: SessionRecord, nowMs: number): 'active' | 'revoked' | 'expired' {
+  if (s.status === 'revoked') return 'revoked';
+  if (new Date(s.expiresAt).getTime() <= nowMs) return 'expired';
+  return 'active';
+}
 
 function sendResponse<T>(
   res: Response,
@@ -268,6 +309,9 @@ function inferActionName(method: string, pathStr: string): string {
   if (pathStr.startsWith('/api/v1/notices')) {
     return method === 'POST' ? '新增公告' : method === 'PUT' ? '编辑公告' : '删除公告';
   }
+  if (pathStr.includes('/sessions/user') && pathStr.endsWith('/revoke-all')) return '强退用户全部会话';
+  if (pathStr.startsWith('/api/v1/auth/sessions') && method === 'DELETE') return '下线本人设备会话';
+  if (pathStr.startsWith('/api/v1/sessions') && method === 'DELETE') return '强制下线会话';
   if (pathStr.startsWith('/api/v1/dicts')) {
     return method === 'POST' ? '新增字典类型' : method === 'PUT' ? '编辑字典类型' : '删除字典类型';
   }
@@ -344,6 +388,20 @@ function requireAuth(req: Request, res: Response, next: NextFunction) {
   if (!payload || revokedTokens.has(payload.jti)) {
     sendResponse(res, 401, '登录令牌无效或已过期，请重新登录', null);
     return;
+  }
+
+  const db = getDb();
+  const session = db.sessions.find((s) => s.jti === payload.jti);
+  if (session) {
+    if (session.status === 'revoked' || new Date(session.expiresAt).getTime() <= Date.now()) {
+      sendResponse(res, 401, '当前会话已被强制下线或已过期，请重新登录', null);
+      return;
+    }
+    const lastMs = new Date(session.lastActiveAt).getTime();
+    if (Date.now() - lastMs > 60_000) {
+      session.lastActiveAt = new Date().toISOString();
+      persistDb(db);
+    }
   }
 
   const details = getUserAuthDetails(payload.sub);
@@ -642,12 +700,38 @@ export function createApiRouter() {
     }
 
     loginFailures.delete(key);
-    const { token, expiresIn } = signJwt(user.id, user.username, expireHours);
+    const { token, expiresIn, jti } = signJwt(user.id, user.username, expireHours);
+    const nowIso = new Date().toISOString();
+    const expiresIso = new Date(Date.now() + expiresIn * 1000).toISOString();
+    const ua = String(req.headers['user-agent'] ?? '').slice(0, 300);
+    const { browser, os } = parseUserAgentSummary(ua);
+    db.sessions.push({
+      jti,
+      userId: user.id,
+      username: user.username,
+      nickname: user.nickname,
+      deptId: user.deptId ?? null,
+      ip: getClientIp(req),
+      userAgent: ua,
+      browser,
+      os,
+      loginAt: nowIso,
+      lastActiveAt: nowIso,
+      expiresAt: expiresIso,
+      revokedAt: null,
+      revokedBy: null,
+      status: 'active',
+    });
+    if (db.sessions.length > 500) {
+      db.sessions = db.sessions.slice(-500);
+    }
+    persistDb(db);
+
     req.logMeta = { action: '账号登录' };
     // Attach minimal auth info so operation log records actual user
     const details = getUserAuthDetails(user.id);
     if (details) {
-      req.auth = { ...details, tokenJti: '' };
+      req.auth = { ...details, tokenJti: jti };
     }
 
     sendResponse(res, 200, '登录成功', {
@@ -663,6 +747,14 @@ export function createApiRouter() {
   router.post('/auth/logout', (req, res) => {
     if (req.auth?.tokenJti) {
       revokedTokens.add(req.auth.tokenJti);
+      const db = getDb();
+      const session = db.sessions.find((s) => s.jti === req.auth!.tokenJti);
+      if (session && session.status === 'active') {
+        session.status = 'revoked';
+        session.revokedAt = new Date().toISOString();
+        session.revokedBy = req.auth.user.username;
+        persistDb(db);
+      }
     }
     sendResponse(res, 200, '已退出登录', null);
   });
@@ -1080,6 +1172,9 @@ export function createApiRouter() {
     }
     user.status = parsed.data.status;
     user.updatedAt = new Date().toISOString();
+    if (user.status === 0) {
+      revokeUserSessions(user.id, req.auth!.user.username);
+    }
     persistDb(db);
     sendResponse(res, 200, user.status === 1 ? '已启用账号' : '已禁用账号', serializeUser(user));
   });
@@ -1152,8 +1247,9 @@ export function createApiRouter() {
     }
     user.passwordHash = hashPassword(parsed.data.password);
     user.updatedAt = new Date().toISOString();
+    revokeUserSessions(user.id, req.auth!.user.username);
     persistDb(db);
-    sendResponse(res, 200, '密码已重置', null);
+    sendResponse(res, 200, '密码已重置，相关在线会话已强制下线', null);
   });
 
   // ==================== ROLES ====================
@@ -2215,6 +2311,185 @@ export function createApiRouter() {
     db.noticeReads = db.noticeReads.filter((r) => r.noticeId !== id);
     persistDb(db);
     sendResponse(res, 200, '公告已删除', null);
+  });
+
+  // ==================== ACTIVE SESSIONS & FORCE LOGOUT ====================
+  const serializeSession = (s: SessionRecord, currentJti: string, nowMs: number) => {
+    const db = getDb();
+    const user = db.users.find((u) => u.id === s.userId);
+    const deptId = user?.deptId ?? s.deptId ?? null;
+    const dept = deptId !== null ? db.depts.find((d) => d.id === deptId && !d.deletedAt) : null;
+    const status = computeSessionEffectiveStatus(s, nowMs);
+    return {
+      jti: s.jti,
+      jtiShort: s.jti.length > 12 ? `${s.jti.slice(0, 8)}…${s.jti.slice(-4)}` : s.jti,
+      userId: s.userId,
+      username: s.username,
+      nickname: user?.nickname || s.nickname,
+      deptId,
+      deptName: dept?.deptName ?? '',
+      ip: s.ip,
+      browser: s.browser,
+      os: s.os,
+      loginAt: s.loginAt,
+      lastActiveAt: s.lastActiveAt,
+      expiresAt: s.expiresAt,
+      revokedAt: s.revokedAt,
+      revokedBy: s.revokedBy,
+      status,
+      isCurrent: s.jti === currentJti,
+    };
+  };
+
+  router.get('/auth/sessions', (req, res) => {
+    const db = getDb();
+    const auth = req.auth!;
+    const nowMs = Date.now();
+    const mine = db.sessions
+      .filter((s) => s.userId === auth.user.id)
+      .sort((a, b) => b.lastActiveAt.localeCompare(a.lastActiveAt))
+      .slice(0, 20)
+      .map((s) => serializeSession(s, auth.tokenJti, nowMs));
+    sendResponse(res, 200, 'success', mine);
+  });
+
+  router.delete('/auth/sessions/:jti', (req, res) => {
+    const jti = String(req.params.jti || '').trim();
+    const db = getDb();
+    const auth = req.auth!;
+    const target = db.sessions.find((s) => s.jti === jti && s.userId === auth.user.id);
+    if (!target) {
+      sendResponse(res, 404, '会话不存在', null);
+      return;
+    }
+    if (target.status === 'active') {
+      target.status = 'revoked';
+      target.revokedAt = new Date().toISOString();
+      target.revokedBy = auth.user.username;
+      revokedTokens.add(target.jti);
+      persistDb(db);
+    }
+    sendResponse(res, 200, '设备会话已下线', null);
+  });
+
+  const filterScopedSessions = (auth: AuthContext) => {
+    const db = getDb();
+    const userById = new Map(db.users.map((u) => [u.id, u]));
+    return db.sessions.filter((s) => {
+      if (auth.dataScope.isAll) return true;
+      if (auth.dataScope.includeSelf && s.userId === auth.user.id) return true;
+      const u = userById.get(s.userId);
+      return Boolean(u && canAccessUserByScope(auth.dataScope, auth.user.id, u));
+    });
+  };
+
+  router.get('/sessions/stats', requirePermission('system:session:list'), (req, res) => {
+    const scoped = filterScopedSessions(req.auth!);
+    const nowMs = Date.now();
+    let activeSessions = 0;
+    let revokedSessions = 0;
+    let expiredSessions = 0;
+    const onlineUserIds = new Set<number>();
+    for (const s of scoped) {
+      const st = computeSessionEffectiveStatus(s, nowMs);
+      if (st === 'active') {
+        activeSessions += 1;
+        onlineUserIds.add(s.userId);
+      } else if (st === 'revoked') {
+        revokedSessions += 1;
+      } else {
+        expiredSessions += 1;
+      }
+    }
+    sendResponse(res, 200, 'success', {
+      activeSessions,
+      activeUsers: onlineUserIds.size,
+      revokedSessions,
+      expiredSessions,
+    });
+  });
+
+  router.get('/sessions', requirePermission('system:session:list'), (req, res) => {
+    const { page, pageSize } = parsePagination(req.query);
+    const keyword = String(req.query.keyword ?? '').trim().toLowerCase();
+    const statusFilter = String(req.query.status ?? '').trim();
+    const nowMs = Date.now();
+
+    const filtered = filterScopedSessions(req.auth!)
+      .filter((s) => {
+        const eff = computeSessionEffectiveStatus(s, nowMs);
+        if (statusFilter && eff !== statusFilter) return false;
+        if (keyword) {
+          return (
+            s.username.toLowerCase().includes(keyword) ||
+            s.nickname.toLowerCase().includes(keyword) ||
+            s.ip.toLowerCase().includes(keyword) ||
+            s.browser.toLowerCase().includes(keyword) ||
+            s.os.toLowerCase().includes(keyword)
+          );
+        }
+        return true;
+      })
+      .sort((a, b) => b.lastActiveAt.localeCompare(a.lastActiveAt));
+
+    const start = (page - 1) * pageSize;
+    const paged = filtered
+      .slice(start, start + pageSize)
+      .map((s) => serializeSession(s, req.auth!.tokenJti, nowMs));
+    sendResponse(res, 200, 'success', paged, filtered.length);
+  });
+
+  router.post('/sessions/user/:userId/revoke-all', requirePermission('system:session:revoke'), (req, res) => {
+    const userId = Number(req.params.userId);
+    const db = getDb();
+    const auth = req.auth!;
+    const targetUser = db.users.find((u) => u.id === userId && !u.deletedAt);
+    if (!targetUser) {
+      sendResponse(res, 404, '目标用户不存在', null);
+      return;
+    }
+    if (!canAccessUserByScope(auth.dataScope, auth.user.id, targetUser)) {
+      sendResponse(res, 403, '该用户不在当前角色的数据权限范围内', null);
+      return;
+    }
+    const targetDetails = getUserAuthDetails(targetUser.id);
+    if (targetDetails?.isSuperAdmin && !auth.isSuperAdmin) {
+      sendResponse(res, 403, '超级管理员会话仅超管可操作', null);
+      return;
+    }
+    const exceptJti = targetUser.id === auth.user.id ? auth.tokenJti : undefined;
+    const count = revokeUserSessions(targetUser.id, auth.user.username, exceptJti);
+    persistDb(db);
+    sendResponse(res, 200, `已强制下线 ${count} 个会话`, { revokedCount: count });
+  });
+
+  router.delete('/sessions/:jti', requirePermission('system:session:revoke'), (req, res) => {
+    const jti = String(req.params.jti || '').trim();
+    const db = getDb();
+    const auth = req.auth!;
+    const session = db.sessions.find((s) => s.jti === jti);
+    if (!session) {
+      sendResponse(res, 404, '会话不存在', null);
+      return;
+    }
+    const targetUser = db.users.find((u) => u.id === session.userId);
+    if (targetUser && !canAccessUserByScope(auth.dataScope, auth.user.id, targetUser)) {
+      sendResponse(res, 403, '该会话不在当前角色的数据权限范围内', null);
+      return;
+    }
+    const targetDetails = getUserAuthDetails(session.userId);
+    if (targetDetails?.isSuperAdmin && !auth.isSuperAdmin) {
+      sendResponse(res, 403, '超级管理员会话仅超管可强退', null);
+      return;
+    }
+    if (session.status === 'active') {
+      session.status = 'revoked';
+      session.revokedAt = new Date().toISOString();
+      session.revokedBy = auth.user.username;
+      revokedTokens.add(session.jti);
+      persistDb(db);
+    }
+    sendResponse(res, 200, '会话已强制下线', null);
   });
 
   // API 404 fallback

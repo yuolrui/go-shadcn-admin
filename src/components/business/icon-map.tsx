@@ -5,6 +5,7 @@ import {
   Circle,
   GitFork,
   LayoutDashboard,
+  MonitorCheck,
   ScrollText,
   Settings,
   ShieldCheck,
@@ -25,6 +26,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   ScrollText,
   SlidersHorizontal,
   Bell,
+  MonitorCheck,
   UserCircle,
 };
 

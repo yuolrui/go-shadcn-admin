@@ -164,6 +164,26 @@ export interface NoticeReadRecord {
   readAt: string;
 }
 
+export type SessionStatus = 'active' | 'revoked' | 'expired';
+
+export interface SessionRecord {
+  jti: string;
+  userId: number;
+  username: string;
+  nickname: string;
+  deptId: number | null;
+  ip: string;
+  userAgent: string;
+  browser: string;
+  os: string;
+  loginAt: string;
+  lastActiveAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  revokedBy: string | null;
+  status: 'active' | 'revoked';
+}
+
 export interface DatabaseState {
   seq: {
     users: number;
@@ -188,4 +208,5 @@ export interface DatabaseState {
   configs: ConfigRecord[];
   notices: NoticeRecord[];
   noticeReads: NoticeReadRecord[];
+  sessions: SessionRecord[];
 }

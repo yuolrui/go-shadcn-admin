@@ -3,6 +3,7 @@ package handler
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"go-admin/internal/middleware"
 	"go-admin/internal/model"
@@ -66,13 +67,37 @@ func (h *Handlers) Login(jwtMgr *jwtutil.Manager) gin.HandlerFunc {
 		}
 
 		h.Limiter.Reset(key)
-		token, expiresIn, err := jwtMgr.Sign(user.ID, user.Username, expireHours)
+		token, expiresIn, jti, expiresAt, err := jwtMgr.SignWithJTI(user.ID, user.Username, expireHours)
 		if err != nil {
 			response.Fail(c, 500, "签发令牌失败")
 			return
 		}
 
+		ua := c.Request.UserAgent()
+		if len(ua) > 500 {
+			ua = ua[:500]
+		}
+		browser, osName := service.ParseUserAgentSummary(ua)
+		now := time.Now().UTC()
+		_ = h.DB.Create(&model.UserSession{
+			JTI:          jti,
+			UserID:       user.ID,
+			Username:     user.Username,
+			Nickname:     user.Nickname,
+			DeptID:       user.DeptID,
+			IP:           c.ClientIP(),
+			UserAgent:    ua,
+			Browser:      browser,
+			OS:           osName,
+			LoginAt:      now,
+			LastActiveAt: now,
+			ExpiresAt:    expiresAt,
+			Status:       "active",
+		}).Error
+
 		if ctx, err := h.AuthSvc.LoadAuthContext(user.ID); err == nil {
+			ctx.TokenJTI = jti
+			ctx.TokenExp = expiresAt
 			c.Set(middleware.AuthContextKey, ctx)
 		}
 		c.Set(middleware.LogActionKey, "账号登录")
@@ -90,6 +115,14 @@ func (h *Handlers) Logout(jwtMgr *jwtutil.Manager) gin.HandlerFunc {
 		auth := middleware.GetAuth(c)
 		if auth != nil && auth.TokenJTI != "" {
 			jwtMgr.Revoke(auth.TokenJTI, auth.TokenExp)
+			now := time.Now().UTC()
+			_ = h.DB.Model(&model.UserSession{}).
+				Where("jti = ? AND status = ?", auth.TokenJTI, "active").
+				Updates(map[string]interface{}{
+					"status":     "revoked",
+					"revoked_at": now,
+					"revoked_by": auth.User.Username,
+				}).Error
 		}
 		response.OK(c, nil)
 	}

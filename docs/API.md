@@ -53,3 +53,10 @@
 | 公告 | POST | `/api/v1/notices/:id/read` | 登录 | 标记单条可见公告为已读并记录阅读回执 |
 | 公告 | GET/POST/PUT/DELETE | `/api/v1/notices[/:id]` | `system:notice:*` | 公告分页查询、新增、编辑、删除（支持指定部门及下级定向触达与阅读进度统计） |
 | 公告 | PATCH | `/api/v1/notices/:id/status` | `system:notice:publish` | 发布公告或撤回为草稿 |
+| 会话 | GET | `/api/v1/auth/sessions` | 登录 | 查询本人近期登录设备与会话列表（标记 `isCurrent`） |
+| 会话 | DELETE | `/api/v1/auth/sessions/:jti` | 登录 | 下线本人指定设备会话（立即失效对应 JWT） |
+| 会话 | GET | `/api/v1/sessions/stats` | `system:session:list` | 按数据权限统计在线会话数、在线账号数、已强退数、已过期数 |
+| 会话 | GET | `/api/v1/sessions` | `system:session:list` | 在线会话分页查询（keyword, status；按数据权限范围过滤） |
+| 会话 | DELETE | `/api/v1/sessions/:jti` | `system:session:revoke` | 强制下线单个会话（校验数据权限与超管保护） |
+| 会话 | POST | `/api/v1/sessions/user/:userId/revoke-all` | `system:session:revoke` | 强退指定账号全部活跃会话（本人操作保留当前会话） |
+

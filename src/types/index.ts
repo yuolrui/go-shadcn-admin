@@ -221,3 +221,33 @@ export interface NoticeInboxDTO {
   total: number;
   items: NoticeDTO[];
 }
+
+export type SessionStatus = 'active' | 'revoked' | 'expired';
+
+export interface SessionDTO {
+  jti: string;
+  jtiShort: string;
+  userId: number;
+  username: string;
+  nickname: string;
+  deptId: number | null;
+  deptName: string;
+  ip: string;
+  browser: string;
+  os: string;
+  loginAt: string;
+  lastActiveAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  revokedBy: string;
+  status: SessionStatus;
+  isCurrent: boolean;
+}
+
+export interface SessionStatsDTO {
+  activeSessions: number;
+  activeUsers: number;
+  revokedSessions: number;
+  expiredSessions: number;
+}
+

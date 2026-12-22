@@ -1,6 +1,7 @@
 package service
 
 import (
+	"strings"
 	"sync"
 	"time"
 
@@ -154,3 +155,74 @@ func (l *LoginLimiter) Reset(key string) {
 	defer l.mu.Unlock()
 	delete(l.items, key)
 }
+
+func ParseUserAgentSummary(ua string) (browser, osName string) {
+	lower := strings.ToLower(ua)
+	switch {
+	case strings.Contains(lower, "edg/"):
+		browser = "Edge"
+	case strings.Contains(lower, "opr/") || strings.Contains(lower, "opera"):
+		browser = "Opera"
+	case strings.Contains(lower, "chrome/"):
+		browser = "Chrome"
+	case strings.Contains(lower, "firefox/"):
+		browser = "Firefox"
+	case strings.Contains(lower, "safari/") && !strings.Contains(lower, "chrome/"):
+		browser = "Safari"
+	case strings.Contains(lower, "curl/"):
+		browser = "cURL"
+	default:
+		browser = "API / 未知"
+	}
+
+	switch {
+	case strings.Contains(lower, "windows"):
+		osName = "Windows"
+	case strings.Contains(lower, "mac os x") || strings.Contains(lower, "macintosh"):
+		osName = "macOS"
+	case strings.Contains(lower, "android"):
+		osName = "Android"
+	case strings.Contains(lower, "iphone") || strings.Contains(lower, "ipad"):
+		osName = "iOS"
+	case strings.Contains(lower, "linux"):
+		osName = "Linux"
+	default:
+		osName = "未知系统"
+	}
+	return browser, osName
+}
+
+func (s *AuthService) CheckAndTouchSession(jti string) bool {
+	if jti == "" {
+		return false
+	}
+	var sess model.UserSession
+	if err := s.db.Where("jti = ?", jti).First(&sess).Error; err != nil {
+		// Session row missing (e.g. rotated/cleared): allow signature-verified token unless explicitly revoked
+		return true
+	}
+	now := time.Now().UTC()
+	if sess.Status == "revoked" || sess.ExpiresAt.Before(now) {
+		return false
+	}
+	if now.Sub(sess.LastActiveAt) > 60*time.Second {
+		_ = s.db.Model(&model.UserSession{}).Where("jti = ?", jti).Update("last_active_at", now).Error
+	}
+	return true
+}
+
+func (s *AuthService) RevokeUserSessions(userID int64, revokedBy, exceptJTI string) int64 {
+	now := time.Now().UTC()
+	tx := s.db.Model(&model.UserSession{}).
+		Where("user_id = ? AND status = ?", userID, "active")
+	if exceptJTI != "" {
+		tx = tx.Where("jti <> ?", exceptJTI)
+	}
+	res := tx.Updates(map[string]interface{}{
+		"status":     "revoked",
+		"revoked_at": now,
+		"revoked_by": revokedBy,
+	})
+	return res.RowsAffected
+}
+

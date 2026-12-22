@@ -2,11 +2,11 @@
   "seq": {
     "users": 14,
     "roles": 4,
-    "menus": 94,
+    "menus": 101,
     "depts": 8,
     "dictTypes": 5,
     "dictItems": 15,
-    "operationLogs": 224,
+    "operationLogs": 231,
     "configs": 8,
     "notices": 4
   },
@@ -978,6 +978,38 @@
       "status": 1,
       "createdAt": "2026-12-22T10:03:31.969Z",
       "updatedAt": "2026-12-22T10:03:31.969Z"
+    },
+    {
+      "id": 100,
+      "parentId": 2,
+      "name": "在线会话",
+      "type": "menu",
+      "path": "/system/sessions",
+      "component": "pages/session",
+      "icon": "MonitorCheck",
+      "permissionKey": "system:session:list",
+      "sort": 8,
+      "hidden": false,
+      "keepAlive": true,
+      "status": 1,
+      "createdAt": "2026-12-22T10:36:38.983Z",
+      "updatedAt": "2026-12-22T10:36:38.983Z"
+    },
+    {
+      "id": 101,
+      "parentId": 100,
+      "name": "强退会话",
+      "type": "button",
+      "path": "",
+      "component": "",
+      "icon": "",
+      "permissionKey": "system:session:revoke",
+      "sort": 1,
+      "hidden": false,
+      "keepAlive": false,
+      "status": 1,
+      "createdAt": "2026-12-22T10:36:38.983Z",
+      "updatedAt": "2026-12-22T10:36:38.983Z"
     }
   ],
   "roleMenus": [
@@ -1280,6 +1312,26 @@
     {
       "roleId": 3,
       "menuId": 90
+    },
+    {
+      "roleId": 1,
+      "menuId": 100
+    },
+    {
+      "roleId": 1,
+      "menuId": 101
+    },
+    {
+      "roleId": 2,
+      "menuId": 100
+    },
+    {
+      "roleId": 2,
+      "menuId": 101
+    },
+    {
+      "roleId": 3,
+      "menuId": 100
     }
   ],
   "depts": [
@@ -4970,6 +5022,111 @@
       "durationMs": 49,
       "userAgent": "node",
       "createdAt": "2026-12-22T10:03:39.884Z"
+    },
+    {
+      "id": 225,
+      "userId": 1,
+      "username": "admin",
+      "nickname": "系统管理员",
+      "ip": "127.0.0.1",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "action": "账号登录",
+      "params": "{\"username\":\"admin\",\"password\":\"***\"}",
+      "statusCode": 200,
+      "durationMs": 93,
+      "userAgent": "SmokeTest/1.0 Chrome/120.0 Windows",
+      "createdAt": "2026-12-22T10:36:42.491Z"
+    },
+    {
+      "id": 226,
+      "userId": 2,
+      "username": "operator",
+      "nickname": "王敏（查看员）",
+      "ip": "127.0.0.1",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "action": "账号登录",
+      "params": "{\"username\":\"operator\",\"password\":\"***\"}",
+      "statusCode": 200,
+      "durationMs": 73,
+      "userAgent": "SmokeTest/1.0 Chrome/120.0 Windows",
+      "createdAt": "2026-12-22T10:36:42.570Z"
+    },
+    {
+      "id": 227,
+      "userId": 3,
+      "username": "auditor",
+      "nickname": "陈建国（审计）",
+      "ip": "127.0.0.1",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "action": "账号登录",
+      "params": "{\"username\":\"auditor\",\"password\":\"***\"}",
+      "statusCode": 200,
+      "durationMs": 51,
+      "userAgent": "SmokeTest/1.0 Chrome/120.0 Windows",
+      "createdAt": "2026-12-22T10:36:42.624Z"
+    },
+    {
+      "id": 228,
+      "userId": 3,
+      "username": "auditor",
+      "nickname": "陈建国（审计）",
+      "ip": "127.0.0.1",
+      "method": "DELETE",
+      "path": "/api/v1/sessions/99548bae-90c2-46fe-ac37-d90341351039",
+      "action": "强制下线会话",
+      "params": "{}",
+      "statusCode": 403,
+      "durationMs": 1,
+      "userAgent": "SmokeTest/1.0 Chrome/120.0 Windows",
+      "createdAt": "2026-12-22T10:36:42.663Z"
+    },
+    {
+      "id": 229,
+      "userId": 1,
+      "username": "admin",
+      "nickname": "系统管理员",
+      "ip": "127.0.0.1",
+      "method": "DELETE",
+      "path": "/api/v1/sessions/99548bae-90c2-46fe-ac37-d90341351039",
+      "action": "强制下线会话",
+      "params": "{}",
+      "statusCode": 200,
+      "durationMs": 3,
+      "userAgent": "SmokeTest/1.0 Chrome/120.0 Windows",
+      "createdAt": "2026-12-22T10:36:42.672Z"
+    },
+    {
+      "id": 230,
+      "userId": 3,
+      "username": "auditor",
+      "nickname": "陈建国（审计）",
+      "ip": "127.0.0.1",
+      "method": "POST",
+      "path": "/api/v1/auth/logout",
+      "action": "退出登录",
+      "params": "{}",
+      "statusCode": 200,
+      "durationMs": 3,
+      "userAgent": "SmokeTest/1.0 Chrome/120.0 Windows",
+      "createdAt": "2026-12-22T10:36:42.682Z"
+    },
+    {
+      "id": 231,
+      "userId": 1,
+      "username": "admin",
+      "nickname": "系统管理员",
+      "ip": "127.0.0.1",
+      "method": "POST",
+      "path": "/api/v1/auth/logout",
+      "action": "退出登录",
+      "params": "{}",
+      "statusCode": 200,
+      "durationMs": 2,
+      "userAgent": "SmokeTest/1.0 Chrome/120.0 Windows",
+      "createdAt": "2026-12-22T10:36:42.687Z"
     }
   ],
   "configs": [
@@ -5151,6 +5308,59 @@
       "noticeId": 2,
       "userId": 1,
       "readAt": "2026-12-22T10:03:31.969Z"
+    }
+  ],
+  "sessions": [
+    {
+      "jti": "b55e7642-07c4-4302-bffb-8ca1b6a08984",
+      "userId": 1,
+      "username": "admin",
+      "nickname": "系统管理员",
+      "deptId": 1,
+      "ip": "127.0.0.1",
+      "userAgent": "SmokeTest/1.0 Chrome/120.0 Windows",
+      "browser": "Chrome",
+      "os": "未知系统",
+      "loginAt": "2026-12-22T10:36:42.487Z",
+      "lastActiveAt": "2026-12-22T10:36:42.487Z",
+      "expiresAt": "2026-12-22T11:36:42.487Z",
+      "revokedAt": "2026-12-22T10:36:42.685Z",
+      "revokedBy": "admin",
+      "status": "revoked"
+    },
+    {
+      "jti": "99548bae-90c2-46fe-ac37-d90341351039",
+      "userId": 2,
+      "username": "operator",
+      "nickname": "王敏（查看员）",
+      "deptId": 7,
+      "ip": "127.0.0.1",
+      "userAgent": "SmokeTest/1.0 Chrome/120.0 Windows",
+      "browser": "Chrome",
+      "os": "未知系统",
+      "loginAt": "2026-12-22T10:36:42.566Z",
+      "lastActiveAt": "2026-12-22T10:36:42.566Z",
+      "expiresAt": "2026-12-22T11:36:42.566Z",
+      "revokedAt": "2026-12-22T10:36:42.670Z",
+      "revokedBy": "admin",
+      "status": "revoked"
+    },
+    {
+      "jti": "5e6055c5-7c31-4432-9b03-05383b2d2e23",
+      "userId": 3,
+      "username": "auditor",
+      "nickname": "陈建国（审计）",
+      "deptId": 8,
+      "ip": "127.0.0.1",
+      "userAgent": "SmokeTest/1.0 Chrome/120.0 Windows",
+      "browser": "Chrome",
+      "os": "未知系统",
+      "loginAt": "2026-12-22T10:36:42.621Z",
+      "lastActiveAt": "2026-12-22T10:36:42.621Z",
+      "expiresAt": "2026-12-22T11:36:42.621Z",
+      "revokedAt": "2026-12-22T10:36:42.680Z",
+      "revokedBy": "auditor",
+      "status": "revoked"
     }
   ]
 }

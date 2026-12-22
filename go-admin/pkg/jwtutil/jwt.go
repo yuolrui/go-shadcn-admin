@@ -40,6 +40,11 @@ func randomJTI() (string, error) {
 }
 
 func (m *Manager) Sign(userID int64, username string, expireHours int) (string, int64, error) {
+	signed, expiresIn, _, _, err := m.SignWithJTI(userID, username, expireHours)
+	return signed, expiresIn, err
+}
+
+func (m *Manager) SignWithJTI(userID int64, username string, expireHours int) (string, int64, string, time.Time, error) {
 	if expireHours < 1 {
 		expireHours = 8
 	}
@@ -48,7 +53,7 @@ func (m *Manager) Sign(userID int64, username string, expireHours int) (string, 
 	}
 	jti, err := randomJTI()
 	if err != nil {
-		return "", 0, err
+		return "", 0, "", time.Time{}, err
 	}
 	now := time.Now().UTC()
 	exp := now.Add(time.Duration(expireHours) * time.Hour)
@@ -66,9 +71,9 @@ func (m *Manager) Sign(userID int64, username string, expireHours int) (string, 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	signed, err := token.SignedString(m.secret)
 	if err != nil {
-		return "", 0, err
+		return "", 0, "", time.Time{}, err
 	}
-	return signed, int64(expireHours * 3600), nil
+	return signed, int64(expireHours * 3600), jti, exp, nil
 }
 
 func (m *Manager) Verify(tokenString string) (*Claims, error) {

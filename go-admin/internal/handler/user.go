@@ -368,6 +368,9 @@ func (h *Handlers) ToggleUserStatus(c *gin.Context) {
 	}
 	user.Status = *req.Status
 	h.DB.Model(&user).Update("status", user.Status)
+	if user.Status == 0 {
+		h.AuthSvc.RevokeUserSessions(user.ID, auth.User.Username, "")
+	}
 	msg := "已禁用账号"
 	if user.Status == 1 {
 		msg = "已启用账号"
@@ -471,5 +474,6 @@ func (h *Handlers) ResetUserPassword(c *gin.Context) {
 		return
 	}
 	h.DB.Model(&user).Update("password", hashed)
-	response.OK(c, nil)
+	h.AuthSvc.RevokeUserSessions(user.ID, auth.User.Username, "")
+	c.JSON(http.StatusOK, response.Envelope{Code: 200, Msg: "密码已重置，相关在线会话已强制下线", Data: nil})
 }

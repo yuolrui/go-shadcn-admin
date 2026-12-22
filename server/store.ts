@@ -13,6 +13,7 @@ import type {
   OperationLogRecord,
   RoleMenuRecord,
   RoleRecord,
+  SessionRecord,
   UserRecord,
   UserRoleRecord,
 } from './types.ts';
@@ -476,6 +477,43 @@ function createPhase2NoticeMenus(baseTime: string): MenuRecord[] {
       icon: '',
       permissionKey: 'system:notice:publish',
       sort: 4,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+  ];
+}
+
+function createPhase2SessionMenus(baseTime: string): MenuRecord[] {
+  return [
+    {
+      id: 100,
+      parentId: 2,
+      name: '在线会话',
+      type: 'menu',
+      path: '/system/sessions',
+      component: 'pages/session',
+      icon: 'MonitorCheck',
+      permissionKey: 'system:session:list',
+      sort: 8,
+      hidden: false,
+      keepAlive: true,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 101,
+      parentId: 100,
+      name: '强退会话',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:session:revoke',
+      sort: 1,
       hidden: false,
       keepAlive: false,
       status: 1,
@@ -1055,20 +1093,21 @@ function createInitialSeed(): DatabaseState {
       createdAt: baseTime,
       updatedAt: baseTime,
     },
-    // System Configs, Departments & Notices (Phase 2)
+    // System Configs, Departments, Notices & Sessions (Phase 2)
     ...createPhase2ConfigMenus(baseTime),
     ...createPhase2DeptMenus(baseTime),
     ...createPhase2NoticeMenus(baseTime),
+    ...createPhase2SessionMenus(baseTime),
   ];
 
   // Role -> Menu bindings
   const roleMenus: RoleMenuRecord[] = [
     // super_admin gets all menus
     ...menus.map((m) => ({ roleId: 1, menuId: m.id })),
-    // ops_admin: dashboard, users (all except delete), depts (list/create/update), dicts (all), configs (list/update), notices (list/create/update/publish), logs, profile
-    ...[1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94].map((menuId) => ({ roleId: 2, menuId })),
-    // auditor: dashboard, dicts (read), notices (read), logs (read + export), profile
-    ...[1, 2, 40, 50, 51, 60, 90].map((menuId) => ({ roleId: 3, menuId })),
+    // ops_admin: dashboard, users (all except delete), depts (list/create/update), dicts (all), configs (list/update), notices (list/create/update/publish), sessions (list/revoke), logs, profile
+    ...[1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94, 100, 101].map((menuId) => ({ roleId: 2, menuId })),
+    // auditor: dashboard, dicts (read), notices (read), sessions (read), logs (read + export), profile
+    ...[1, 2, 40, 50, 51, 60, 90, 100].map((menuId) => ({ roleId: 3, menuId })),
     // user_viewer: dashboard, users (read ONLY), profile — tests RBAC 403 enforcement!
     ...[1, 2, 10, 60].map((menuId) => ({ roleId: 4, menuId })),
   ];
@@ -1210,7 +1249,7 @@ function createInitialSeed(): DatabaseState {
     seq: {
       users: users.length,
       roles: roles.length,
-      menus: 94,
+      menus: 101,
       depts: depts.length,
       dictTypes: dictTypes.length,
       dictItems: dictItems.length,
@@ -1230,6 +1269,7 @@ function createInitialSeed(): DatabaseState {
     configs,
     notices,
     noticeReads,
+    sessions: [] as SessionRecord[],
   };
 }
 
@@ -1390,6 +1430,34 @@ function ensurePhase2Migrations(state: DatabaseState): boolean {
       state.roleMenus.push({ roleId: 3, menuId: 90 });
     }
     state.seq.menus = Math.max(state.seq.menus, 94);
+    dirty = true;
+  }
+
+  // Ensure Sessions array & Session menu items exist for existing stores
+  if (!Array.isArray(state.sessions)) {
+    state.sessions = [];
+    dirty = true;
+  }
+  const hasSessionMenu = state.menus.some((m) => m.path === '/system/sessions');
+  if (!hasSessionMenu) {
+    const sessionMenus = createPhase2SessionMenus(now);
+    for (const sm of sessionMenus) {
+      if (!state.menus.some((m) => m.id === sm.id)) {
+        state.menus.push(sm);
+      }
+      if (!state.roleMenus.some((rm) => rm.roleId === 1 && rm.menuId === sm.id)) {
+        state.roleMenus.push({ roleId: 1, menuId: sm.id });
+      }
+    }
+    for (const mid of [100, 101]) {
+      if (!state.roleMenus.some((rm) => rm.roleId === 2 && rm.menuId === mid)) {
+        state.roleMenus.push({ roleId: 2, menuId: mid });
+      }
+    }
+    if (!state.roleMenus.some((rm) => rm.roleId === 3 && rm.menuId === 100)) {
+      state.roleMenus.push({ roleId: 3, menuId: 100 });
+    }
+    state.seq.menus = Math.max(state.seq.menus, 101);
     dirty = true;
   }
 

@@ -62,6 +62,12 @@ func inferAction(method, path string) string {
 		return "发布/撤回公告"
 	case strings.HasPrefix(path, "/api/v1/notices"):
 		return crudVerb(method, "公告")
+	case strings.Contains(path, "/sessions/user/") && strings.HasSuffix(path, "/revoke-all"):
+		return "强退用户全部会话"
+	case method == http.MethodDelete && strings.Contains(path, "/auth/sessions/"):
+		return "下线本人设备会话"
+	case method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/sessions/"):
+		return "强制下线会话"
 	default:
 		return method + " " + path
 	}
