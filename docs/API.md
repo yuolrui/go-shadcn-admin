@@ -69,5 +69,14 @@
 | IP 访问控制 | PUT | `/api/v1/ip-rules/:id` | `system:ip_rule:update` | 编辑 IP/CIDR 规则（含防误锁本人 IP 校验） |
 | IP 访问控制 | PATCH | `/api/v1/ip-rules/:id/status` | `system:ip_rule:update` | 启用/停用 IP 访问规则（启用黑名单时执行防误锁校验） |
 | IP 访问控制 | DELETE | `/api/v1/ip-rules/:id` | `system:ip_rule:delete` | 删除 IP 访问规则 |
+| 定时任务 | GET | `/api/v1/jobs/stats` | `system:job:list` | 统计任务总数、运行中/暂停数、今日执行/失败数及白名单处理器清单 |
+| 定时任务 | GET | `/api/v1/jobs/logs` | `system:job:list` | 执行日志分页查询（jobId, status, triggerType, keyword） |
+| 定时任务 | DELETE | `/api/v1/jobs/logs/clear` | `system:job:delete` | 清空任务执行日志（支持可选 `?jobId=` 仅清空单任务） |
+| 定时任务 | GET | `/api/v1/jobs` | `system:job:list` | 定时任务分页查询（keyword, jobGroup, status；附带 `nextRunAt` 预测） |
+| 定时任务 | POST | `/api/v1/jobs` | `system:job:create` | 新增定时任务（校验 5 段 Cron 与安全白名单处理器） |
+| 定时任务 | PUT | `/api/v1/jobs/:id` | `system:job:update` | 编辑定时任务 |
+| 定时任务 | PATCH | `/api/v1/jobs/:id/status` | `system:job:update` | 启用或暂停任务调度 |
+| 定时任务 | POST | `/api/v1/jobs/:id/run` | `system:job:run` | 立即手动触发一次任务并返回最新任务状态与执行日志 |
+| 定时任务 | DELETE | `/api/v1/jobs/:id` | `system:job:delete` | 删除定时任务及其关联执行日志 |
 
 

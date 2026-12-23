@@ -148,6 +148,17 @@ func New(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	authed.PATCH("/ip-rules/:id/status", middleware.RequirePermission("system:ip_rule:update"), h.ToggleIPRuleStatus)
 	authed.DELETE("/ip-rules/:id", middleware.RequirePermission("system:ip_rule:delete"), h.DeleteIPRule)
 
+	// Scheduled jobs & execution logs
+	authed.GET("/jobs/stats", middleware.RequirePermission("system:job:list"), h.JobStats)
+	authed.GET("/jobs/logs", middleware.RequirePermission("system:job:list"), h.ListJobLogs)
+	authed.DELETE("/jobs/logs/clear", middleware.RequirePermission("system:job:delete"), h.ClearJobLogs)
+	authed.GET("/jobs", middleware.RequirePermission("system:job:list"), h.ListJobs)
+	authed.POST("/jobs", middleware.RequirePermission("system:job:create"), h.CreateJob)
+	authed.PUT("/jobs/:id", middleware.RequirePermission("system:job:update"), h.UpdateJob)
+	authed.PATCH("/jobs/:id/status", middleware.RequirePermission("system:job:update"), h.ToggleJobStatus)
+	authed.POST("/jobs/:id/run", middleware.RequirePermission("system:job:run"), h.RunJob)
+	authed.DELETE("/jobs/:id", middleware.RequirePermission("system:job:delete"), h.DeleteJob)
+
 	r.NoRoute(func(c *gin.Context) {
 		response.Fail(c, http.StatusNotFound, "接口不存在")
 	})

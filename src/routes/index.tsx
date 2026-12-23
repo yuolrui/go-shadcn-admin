@@ -7,6 +7,7 @@ import { DeptPage } from '@/src/pages/dept';
 import { DictPage } from '@/src/pages/dict';
 import { ForbiddenPage } from '@/src/pages/error/forbidden';
 import { IpRulePage } from '@/src/pages/ip-rule';
+import { JobPage } from '@/src/pages/job';
 import { NotFoundPage } from '@/src/pages/error/not-found';
 import { LogPage } from '@/src/pages/log';
 import { LoginLogPage } from '@/src/pages/login-log';
@@ -123,6 +124,14 @@ export function AppRoutes() {
           element={
             <RequirePermission permission="system:ip_rule:list">
               <IpRulePage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/system/jobs"
+          element={
+            <RequirePermission permission="system:job:list">
+              <JobPage />
             </RequirePermission>
           }
         />

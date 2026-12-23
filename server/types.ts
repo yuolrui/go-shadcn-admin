@@ -217,6 +217,42 @@ export interface IpRuleRecord {
   updatedAt: string;
 }
 
+export type JobGroup = 'system' | 'security' | 'audit' | 'notify';
+export type JobRunStatus = 'success' | 'failed';
+export type JobTriggerType = 'auto' | 'manual';
+
+export interface JobRecord {
+  id: number;
+  jobName: string;
+  jobGroup: JobGroup;
+  invokeTarget: string;
+  cronExpr: string;
+  status: number; // 1 enabled, 0 paused
+  remark: string;
+  runCount: number;
+  failCount: number;
+  lastRunAt: string | null;
+  lastRunStatus: JobRunStatus | null;
+  lastRunMessage: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface JobLogRecord {
+  id: number;
+  jobId: number;
+  jobName: string;
+  jobGroup: JobGroup;
+  invokeTarget: string;
+  triggerType: JobTriggerType;
+  status: JobRunStatus;
+  message: string;
+  durationMs: number;
+  triggeredBy: string;
+  executedAt: string;
+}
+
 export interface DatabaseState {
   seq: {
     users: number;
@@ -230,6 +266,8 @@ export interface DatabaseState {
     notices: number;
     loginLogs: number;
     ipRules: number;
+    jobs: number;
+    jobLogs: number;
   };
   users: UserRecord[];
   roles: RoleRecord[];
@@ -246,6 +284,6 @@ export interface DatabaseState {
   sessions: SessionRecord[];
   loginLogs: LoginLogRecord[];
   ipRules: IpRuleRecord[];
+  jobs: JobRecord[];
+  jobLogs: JobLogRecord[];
 }
-
-

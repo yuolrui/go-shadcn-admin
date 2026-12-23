@@ -8,6 +8,8 @@ import type {
   DictItemRecord,
   DictTypeRecord,
   IpRuleRecord,
+  JobLogRecord,
+  JobRecord,
   LoginLogRecord,
   MenuRecord,
   NoticeReadRecord,
@@ -627,6 +629,238 @@ function createPhase2IpRuleMenus(baseTime: string): MenuRecord[] {
       status: 1,
       createdAt: baseTime,
       updatedAt: baseTime,
+    },
+  ];
+}
+
+function createPhase2JobMenus(baseTime: string): MenuRecord[] {
+  return [
+    {
+      id: 130,
+      parentId: 2,
+      name: '定时任务',
+      type: 'menu',
+      path: '/system/jobs',
+      component: 'pages/job',
+      icon: 'Timer',
+      permissionKey: 'system:job:list',
+      sort: 11,
+      hidden: false,
+      keepAlive: true,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 131,
+      parentId: 130,
+      name: '新增任务',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:job:create',
+      sort: 1,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 132,
+      parentId: 130,
+      name: '编辑任务',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:job:update',
+      sort: 2,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 133,
+      parentId: 130,
+      name: '删除任务',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:job:delete',
+      sort: 3,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 134,
+      parentId: 130,
+      name: '执行任务',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:job:run',
+      sort: 4,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+  ];
+}
+
+function createDefaultJobs(baseTime: string): JobRecord[] {
+  return [
+    {
+      id: 1,
+      jobName: '过期在线会话清理',
+      jobGroup: 'security',
+      invokeTarget: 'session.cleanExpired',
+      cronExpr: '*/30 * * * *',
+      status: 1,
+      remark: '每 30 分钟扫描并标记已过期的 JWT 在线会话',
+      runCount: 48,
+      failCount: 0,
+      lastRunAt: daysAgoIso(0, 8, 30),
+      lastRunStatus: 'success',
+      lastRunMessage: '会话清理完成：标记失效 0 条，当前活跃会话 2 条',
+      createdBy: 'admin',
+      createdAt: baseTime,
+      updatedAt: daysAgoIso(0, 8, 30),
+    },
+    {
+      id: 2,
+      jobName: '过期 IP 规则自动停用',
+      jobGroup: 'security',
+      invokeTarget: 'ipRule.cleanExpired',
+      cronExpr: '0 * * * *',
+      status: 1,
+      remark: '每小时停用已超过有效期的 IP 黑/白名单规则',
+      runCount: 24,
+      failCount: 0,
+      lastRunAt: daysAgoIso(0, 8, 0),
+      lastRunStatus: 'success',
+      lastRunMessage: 'IP 规则巡检完成：自动停用过期规则 0 条，当前启用规则 2 条',
+      createdBy: 'admin',
+      createdAt: baseTime,
+      updatedAt: daysAgoIso(0, 8, 0),
+    },
+    {
+      id: 3,
+      jobName: '审计与登录日志保留裁剪',
+      jobGroup: 'audit',
+      invokeTarget: 'log.pruneRetention',
+      cronExpr: '0 3 * * *',
+      status: 1,
+      remark: '每日凌晨 03:00（UTC）按系统保留上限裁剪历史审计日志',
+      runCount: 15,
+      failCount: 0,
+      lastRunAt: daysAgoIso(0, 3, 0),
+      lastRunStatus: 'success',
+      lastRunMessage: '日志裁剪完成（保留上限 2000）：操作日志清理 0 条，登录日志清理 0 条',
+      createdBy: 'admin',
+      createdAt: baseTime,
+      updatedAt: daysAgoIso(0, 3, 0),
+    },
+    {
+      id: 4,
+      jobName: '通知公告阅读率汇总',
+      jobGroup: 'notify',
+      invokeTarget: 'notice.statsDigest',
+      cronExpr: '0 9 * * *',
+      status: 0,
+      remark: '每日汇总已发布公告阅读回执（按需启用）',
+      runCount: 5,
+      failCount: 0,
+      lastRunAt: daysAgoIso(1, 9, 0),
+      lastRunStatus: 'success',
+      lastRunMessage: '公告汇总完成：已发布 3 篇，启用账号 12 人，累计已读回执 4 次',
+      createdBy: 'admin',
+      createdAt: baseTime,
+      updatedAt: daysAgoIso(1, 9, 5),
+    },
+    {
+      id: 5,
+      jobName: '系统核心数据健康巡检',
+      jobGroup: 'system',
+      invokeTarget: 'system.healthCheck',
+      cronExpr: '*/15 * * * *',
+      status: 1,
+      remark: '每 15 分钟巡检用户、角色、部门与菜单状态完整性',
+      runCount: 96,
+      failCount: 0,
+      lastRunAt: daysAgoIso(0, 8, 45),
+      lastRunStatus: 'success',
+      lastRunMessage: '系统巡检正常：启用用户 12，角色 4，部门 8，菜单节点 48',
+      createdBy: 'admin',
+      createdAt: baseTime,
+      updatedAt: daysAgoIso(0, 8, 45),
+    },
+  ];
+}
+
+function createDefaultJobLogs(): JobLogRecord[] {
+  return [
+    {
+      id: 1,
+      jobId: 3,
+      jobName: '审计与登录日志保留裁剪',
+      jobGroup: 'audit',
+      invokeTarget: 'log.pruneRetention',
+      triggerType: 'auto',
+      status: 'success',
+      message: '日志裁剪完成（保留上限 2000）：操作日志清理 0 条，登录日志清理 0 条',
+      durationMs: 4,
+      triggeredBy: 'system:scheduler',
+      executedAt: daysAgoIso(0, 3, 0),
+    },
+    {
+      id: 2,
+      jobId: 2,
+      jobName: '过期 IP 规则自动停用',
+      jobGroup: 'security',
+      invokeTarget: 'ipRule.cleanExpired',
+      triggerType: 'auto',
+      status: 'success',
+      message: 'IP 规则巡检完成：自动停用过期规则 0 条，当前启用规则 2 条',
+      durationMs: 2,
+      triggeredBy: 'system:scheduler',
+      executedAt: daysAgoIso(0, 8, 0),
+    },
+    {
+      id: 3,
+      jobId: 1,
+      jobName: '过期在线会话清理',
+      jobGroup: 'security',
+      invokeTarget: 'session.cleanExpired',
+      triggerType: 'auto',
+      status: 'success',
+      message: '会话清理完成：标记失效 0 条，当前活跃会话 2 条',
+      durationMs: 2,
+      triggeredBy: 'system:scheduler',
+      executedAt: daysAgoIso(0, 8, 30),
+    },
+    {
+      id: 4,
+      jobId: 5,
+      jobName: '系统核心数据健康巡检',
+      jobGroup: 'system',
+      invokeTarget: 'system.healthCheck',
+      triggerType: 'manual',
+      status: 'success',
+      message: '系统巡检正常：启用用户 12，角色 4，部门 8，菜单节点 48',
+      durationMs: 3,
+      triggeredBy: 'admin',
+      executedAt: daysAgoIso(0, 8, 45),
     },
   ];
 }
@@ -1369,16 +1603,17 @@ function createInitialSeed(): DatabaseState {
     ...createPhase2SessionMenus(baseTime),
     ...createPhase2LoginLogMenus(baseTime),
     ...createPhase2IpRuleMenus(baseTime),
+    ...createPhase2JobMenus(baseTime),
   ];
 
   // Role -> Menu bindings
   const roleMenus: RoleMenuRecord[] = [
     // super_admin gets all menus
     ...menus.map((m) => ({ roleId: 1, menuId: m.id })),
-    // ops_admin: dashboard, users (all except delete), depts (list/create/update), dicts (all), configs (list/update), notices (list/create/update/publish), sessions (list/revoke), logs, login-logs (read), ip-rules (list/create/update), profile
-    ...[1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94, 100, 101, 110, 120, 121, 122].map((menuId) => ({ roleId: 2, menuId })),
-    // auditor: dashboard, dicts (read), notices (read), sessions (read), logs (read + export), login-logs (read + export), ip-rules (read), profile
-    ...[1, 2, 40, 50, 51, 60, 90, 100, 110, 111, 120].map((menuId) => ({ roleId: 3, menuId })),
+    // ops_admin: dashboard, users (all except delete), depts (list/create/update), dicts (all), configs (list/update), notices (list/create/update/publish), sessions (list/revoke), logs, login-logs (read), ip-rules (list/create/update), jobs (list/create/update/run), profile
+    ...[1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94, 100, 101, 110, 120, 121, 122, 130, 131, 132, 134].map((menuId) => ({ roleId: 2, menuId })),
+    // auditor: dashboard, dicts (read), notices (read), sessions (read), logs (read + export), login-logs (read + export), ip-rules (read), jobs (read), profile
+    ...[1, 2, 40, 50, 51, 60, 90, 100, 110, 111, 120, 130].map((menuId) => ({ roleId: 3, menuId })),
     // user_viewer: dashboard, users (read ONLY), profile — tests RBAC 403 enforcement!
     ...[1, 2, 10, 60].map((menuId) => ({ roleId: 4, menuId })),
   ];
@@ -1518,12 +1753,14 @@ function createInitialSeed(): DatabaseState {
 
   const loginLogs = createDefaultLoginLogs();
   const ipRules = createDefaultIpRules(baseTime);
+  const jobs = createDefaultJobs(baseTime);
+  const jobLogs = createDefaultJobLogs();
 
   return {
     seq: {
       users: users.length,
       roles: roles.length,
-      menus: 123,
+      menus: 134,
       depts: depts.length,
       dictTypes: dictTypes.length,
       dictItems: dictItems.length,
@@ -1532,6 +1769,8 @@ function createInitialSeed(): DatabaseState {
       notices: notices.length,
       loginLogs: loginLogs.length,
       ipRules: ipRules.length,
+      jobs: jobs.length,
+      jobLogs: jobLogs.length,
     },
     users,
     roles,
@@ -1548,6 +1787,8 @@ function createInitialSeed(): DatabaseState {
     sessions: [] as SessionRecord[],
     loginLogs,
     ipRules,
+    jobs,
+    jobLogs,
   };
 }
 
@@ -1802,6 +2043,48 @@ function ensurePhase2Migrations(state: DatabaseState): boolean {
       state.roleMenus.push({ roleId: 3, menuId: 120 });
     }
     state.seq.menus = Math.max(state.seq.menus, 123);
+    dirty = true;
+  }
+
+  // Ensure Scheduled Jobs & JobLogs exist for existing stores
+  if (!Array.isArray(state.jobs)) {
+    state.jobs = createDefaultJobs(now);
+    state.seq.jobs = state.jobs.length;
+    dirty = true;
+  }
+  if (typeof state.seq.jobs !== 'number') {
+    state.seq.jobs = state.jobs.reduce((max, j) => Math.max(max, j.id), 0);
+    dirty = true;
+  }
+  if (!Array.isArray(state.jobLogs)) {
+    state.jobLogs = createDefaultJobLogs();
+    state.seq.jobLogs = state.jobLogs.length;
+    dirty = true;
+  }
+  if (typeof state.seq.jobLogs !== 'number') {
+    state.seq.jobLogs = state.jobLogs.reduce((max, l) => Math.max(max, l.id), 0);
+    dirty = true;
+  }
+  const hasJobMenu = state.menus.some((m) => m.path === '/system/jobs');
+  if (!hasJobMenu) {
+    const jobMenus = createPhase2JobMenus(now);
+    for (const jm of jobMenus) {
+      if (!state.menus.some((m) => m.id === jm.id)) {
+        state.menus.push(jm);
+      }
+      if (!state.roleMenus.some((rm) => rm.roleId === 1 && rm.menuId === jm.id)) {
+        state.roleMenus.push({ roleId: 1, menuId: jm.id });
+      }
+    }
+    for (const mid of [130, 131, 132, 134]) {
+      if (!state.roleMenus.some((rm) => rm.roleId === 2 && rm.menuId === mid)) {
+        state.roleMenus.push({ roleId: 2, menuId: mid });
+      }
+    }
+    if (!state.roleMenus.some((rm) => rm.roleId === 3 && rm.menuId === 130)) {
+      state.roleMenus.push({ roleId: 3, menuId: 130 });
+    }
+    state.seq.menus = Math.max(state.seq.menus, 134);
     dirty = true;
   }
 

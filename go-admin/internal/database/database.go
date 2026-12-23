@@ -53,6 +53,8 @@ func Connect(cfg *config.Config, log *zap.Logger) (*gorm.DB, error) {
 		&model.UserSession{},
 		&model.LoginLog{},
 		&model.IpRule{},
+		&model.ScheduledJob{},
+		&model.JobLog{},
 	); err != nil {
 		return nil, fmt.Errorf("auto migrate: %w", err)
 	}
@@ -152,6 +154,11 @@ func seedIfEmpty(db *gorm.DB, log *zap.Logger) error {
 			{ID: 121, ParentID: 120, Name: "新增规则", Type: "button", PermissionKey: "system:ip_rule:create", Sort: 1, Status: 1},
 			{ID: 122, ParentID: 120, Name: "编辑规则", Type: "button", PermissionKey: "system:ip_rule:update", Sort: 2, Status: 1},
 			{ID: 123, ParentID: 120, Name: "删除规则", Type: "button", PermissionKey: "system:ip_rule:delete", Sort: 3, Status: 1},
+			{ID: 130, ParentID: 2, Name: "定时任务", Type: "menu", Path: "/system/jobs", Component: "pages/job", Icon: "Timer", PermissionKey: "system:job:list", Sort: 11, Status: 1, KeepAlive: true},
+			{ID: 131, ParentID: 130, Name: "新增任务", Type: "button", PermissionKey: "system:job:create", Sort: 1, Status: 1},
+			{ID: 132, ParentID: 130, Name: "编辑任务", Type: "button", PermissionKey: "system:job:update", Sort: 2, Status: 1},
+			{ID: 133, ParentID: 130, Name: "删除任务", Type: "button", PermissionKey: "system:job:delete", Sort: 3, Status: 1},
+			{ID: 134, ParentID: 130, Name: "执行任务", Type: "button", PermissionKey: "system:job:run", Sort: 4, Status: 1},
 		}
 		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&menus).Error; err != nil {
 			return err
@@ -162,10 +169,10 @@ func seedIfEmpty(db *gorm.DB, log *zap.Logger) error {
 		for _, m := range menus {
 			roleMenus = append(roleMenus, model.RoleMenu{RoleID: 1, MenuID: m.ID})
 		}
-		for _, mid := range []int64{1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94, 100, 101, 110, 120, 121, 122} {
+		for _, mid := range []int64{1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94, 100, 101, 110, 120, 121, 122, 130, 131, 132, 134} {
 			roleMenus = append(roleMenus, model.RoleMenu{RoleID: 2, MenuID: mid})
 		}
-		for _, mid := range []int64{1, 2, 40, 50, 51, 60, 90, 100, 110, 111, 120} {
+		for _, mid := range []int64{1, 2, 40, 50, 51, 60, 90, 100, 110, 111, 120, 130} {
 			roleMenus = append(roleMenus, model.RoleMenu{RoleID: 3, MenuID: mid})
 		}
 		for _, mid := range []int64{1, 2, 10, 60} {
@@ -296,6 +303,40 @@ func seedIfEmpty(db *gorm.DB, log *zap.Logger) error {
 			return err
 		}
 		syncSeq(db, "ip_rules")
+	}
+
+	var jobCount int64
+	db.Model(&model.ScheduledJob{}).Count(&jobCount)
+	if jobCount == 0 {
+		now := time.Now().UTC()
+		okStatus := "success"
+		m15 := now.Add(-15 * time.Minute)
+		m30 := now.Add(-30 * time.Minute)
+		h1 := now.Add(-1 * time.Hour)
+		h6 := now.Add(-6 * time.Hour)
+		d1 := now.AddDate(0, 0, -1)
+		jobs := []model.ScheduledJob{
+			{ID: 1, JobName: "过期在线会话清理", JobGroup: "security", InvokeTarget: "session.cleanExpired", CronExpr: "*/30 * * * *", Status: 1, Remark: "每 30 分钟扫描并标记已过期的 JWT 在线会话", RunCount: 48, LastRunAt: &m30, LastRunStatus: &okStatus, LastRunMessage: "会话清理完成：标记失效 0 条", CreatedBy: "admin"},
+			{ID: 2, JobName: "过期 IP 规则自动停用", JobGroup: "security", InvokeTarget: "ipRule.cleanExpired", CronExpr: "0 * * * *", Status: 1, Remark: "每小时停用已超过有效期的 IP 黑/白名单规则", RunCount: 24, LastRunAt: &h1, LastRunStatus: &okStatus, LastRunMessage: "IP 规则巡检完成：自动停用过期规则 0 条", CreatedBy: "admin"},
+			{ID: 3, JobName: "审计与登录日志保留裁剪", JobGroup: "audit", InvokeTarget: "log.pruneRetention", CronExpr: "0 3 * * *", Status: 1, Remark: "每日凌晨 03:00（UTC）按系统保留上限裁剪历史审计日志", RunCount: 15, LastRunAt: &h6, LastRunStatus: &okStatus, LastRunMessage: "日志裁剪完成（保留上限 2000）", CreatedBy: "admin"},
+			{ID: 4, JobName: "通知公告阅读率汇总", JobGroup: "notify", InvokeTarget: "notice.statsDigest", CronExpr: "0 9 * * *", Status: 0, Remark: "每日汇总已发布公告阅读回执（按需启用）", RunCount: 5, LastRunAt: &d1, LastRunStatus: &okStatus, LastRunMessage: "公告汇总完成", CreatedBy: "admin"},
+			{ID: 5, JobName: "系统核心数据健康巡检", JobGroup: "system", InvokeTarget: "system.healthCheck", CronExpr: "*/15 * * * *", Status: 1, Remark: "每 15 分钟巡检用户、角色、部门与菜单状态完整性", RunCount: 96, LastRunAt: &m15, LastRunStatus: &okStatus, LastRunMessage: "系统巡检正常", CreatedBy: "admin"},
+		}
+		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&jobs).Error; err != nil {
+			return err
+		}
+		syncSeq(db, "jobs")
+
+		jobLogs := []model.JobLog{
+			{ID: 1, JobID: 3, JobName: "审计与登录日志保留裁剪", JobGroup: "audit", InvokeTarget: "log.pruneRetention", TriggerType: "auto", Status: "success", Message: "日志裁剪完成（保留上限 2000）", DurationMs: 4, TriggeredBy: "system:scheduler", ExecutedAt: h6},
+			{ID: 2, JobID: 2, JobName: "过期 IP 规则自动停用", JobGroup: "security", InvokeTarget: "ipRule.cleanExpired", TriggerType: "auto", Status: "success", Message: "IP 规则巡检完成：自动停用过期规则 0 条", DurationMs: 2, TriggeredBy: "system:scheduler", ExecutedAt: h1},
+			{ID: 3, JobID: 1, JobName: "过期在线会话清理", JobGroup: "security", InvokeTarget: "session.cleanExpired", TriggerType: "auto", Status: "success", Message: "会话清理完成：标记失效 0 条", DurationMs: 2, TriggeredBy: "system:scheduler", ExecutedAt: m30},
+			{ID: 4, JobID: 5, JobName: "系统核心数据健康巡检", JobGroup: "system", InvokeTarget: "system.healthCheck", TriggerType: "manual", Status: "success", Message: "系统巡检正常", DurationMs: 3, TriggeredBy: "admin", ExecutedAt: m15},
+		}
+		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&jobLogs).Error; err != nil {
+			return err
+		}
+		syncSeq(db, "job_logs")
 	}
 
 	return nil

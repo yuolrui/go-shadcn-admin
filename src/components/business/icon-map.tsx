@@ -12,6 +12,7 @@ import {
   ShieldBan,
   ShieldCheck,
   SlidersHorizontal,
+  Timer,
   UserCircle,
   Users,
   type LucideIcon,
@@ -31,6 +32,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   SlidersHorizontal,
   Bell,
   MonitorCheck,
+  Timer,
   UserCircle,
 };
 

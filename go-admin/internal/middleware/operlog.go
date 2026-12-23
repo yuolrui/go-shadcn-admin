@@ -76,6 +76,14 @@ func inferAction(method, path string) string {
 		return "启停 IP 访问规则"
 	case strings.HasPrefix(path, "/api/v1/ip-rules"):
 		return crudVerb(method, "IP 访问规则")
+	case strings.Contains(path, "/jobs/logs/clear"):
+		return "清空任务执行日志"
+	case strings.Contains(path, "/jobs") && strings.HasSuffix(path, "/run"):
+		return "手动执行定时任务"
+	case strings.Contains(path, "/jobs") && strings.HasSuffix(path, "/status"):
+		return "启停定时任务"
+	case strings.HasPrefix(path, "/api/v1/jobs"):
+		return crudVerb(method, "定时任务")
 	default:
 		return method + " " + path
 	}

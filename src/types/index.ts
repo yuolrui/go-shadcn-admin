@@ -307,5 +307,56 @@ export interface IpRuleTestResultDTO {
   matchedRule: IpRuleDTO | null;
 }
 
+export type JobGroup = 'system' | 'security' | 'audit' | 'notify';
+export type JobRunStatus = 'success' | 'failed';
+export type JobTriggerType = 'auto' | 'manual';
 
+export interface JobTargetDTO {
+  target: string;
+  label: string;
+  group: JobGroup;
+  description: string;
+  defaultCron: string;
+}
 
+export interface JobDTO {
+  id: number;
+  jobName: string;
+  jobGroup: JobGroup;
+  invokeTarget: string;
+  cronExpr: string;
+  status: number;
+  remark: string;
+  runCount: number;
+  failCount: number;
+  lastRunAt: string | null;
+  lastRunStatus: JobRunStatus | null;
+  lastRunMessage: string;
+  nextRunAt: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface JobLogDTO {
+  id: number;
+  jobId: number;
+  jobName: string;
+  jobGroup: JobGroup;
+  invokeTarget: string;
+  triggerType: JobTriggerType;
+  status: JobRunStatus;
+  message: string;
+  durationMs: number;
+  triggeredBy: string;
+  executedAt: string;
+}
+
+export interface JobStatsDTO {
+  totalJobs: number;
+  activeJobs: number;
+  pausedJobs: number;
+  todayRuns: number;
+  todayFailed: number;
+  targets: JobTargetDTO[];
+}

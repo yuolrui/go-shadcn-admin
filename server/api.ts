@@ -9,6 +9,14 @@ import {
   verifyPassword,
 } from './crypto.ts';
 import { evaluateIpRules, isIpRuleActive, isValidIpOrCidr, normalizeIp } from './ip.ts';
+import {
+  JOB_TARGETS,
+  computeNextRunIso,
+  isValidCronExpression,
+  isValidJobTarget,
+  runJobById,
+  startJobScheduler,
+} from './jobs.ts';
 import { getConfigNumber, getConfigValue, getDb, persistDb } from './store.ts';
 import { buildDeptTree, buildMenuTree, collectDeptDescendantIds, collectDescendantIds } from './tree.ts';
 import type {
@@ -16,6 +24,7 @@ import type {
   DataScope,
   DeptRecord,
   IpRuleRecord,
+  JobRecord,
   LoginLogRecord,
   LoginLogStatus,
   NoticeRecord,
@@ -329,6 +338,12 @@ function inferActionName(method: string, pathStr: string): string {
   if (pathStr.includes('/ip-rules') && pathStr.endsWith('/status')) return '启停 IP 规则';
   if (pathStr.startsWith('/api/v1/ip-rules')) {
     return method === 'POST' ? '新增 IP 规则' : method === 'PUT' ? '编辑 IP 规则' : '删除 IP 规则';
+  }
+  if (pathStr.includes('/jobs/logs/clear')) return '清空任务执行日志';
+  if (pathStr.includes('/jobs') && pathStr.endsWith('/run')) return '手动执行定时任务';
+  if (pathStr.includes('/jobs') && pathStr.endsWith('/status')) return '启停定时任务';
+  if (pathStr.startsWith('/api/v1/jobs')) {
+    return method === 'POST' ? '新增定时任务' : method === 'PUT' ? '编辑定时任务' : '删除定时任务';
   }
   if (pathStr.startsWith('/api/v1/dicts')) {
     return method === 'POST' ? '新增字典类型' : method === 'PUT' ? '编辑字典类型' : '删除字典类型';
@@ -2968,6 +2983,239 @@ export function createApiRouter() {
     persistDb(db);
     sendResponse(res, 200, 'IP 访问规则已删除', null);
   });
+
+  // ==================== SCHEDULED JOBS & EXECUTION LOGS ====================
+  const jobSchema = z.object({
+    jobName: z.string().trim().min(2, '任务名称至少 2 个字符').max(60, '任务名称不能超过 60 字'),
+    jobGroup: z.enum(['system', 'security', 'audit', 'notify']).default('system'),
+    invokeTarget: z
+      .string()
+      .trim()
+      .refine((v) => isValidJobTarget(v), '仅允许选择系统内置的安全任务处理器'),
+    cronExpr: z
+      .string()
+      .trim()
+      .refine((v) => isValidCronExpression(v), 'Cron 表达式无效（标准 5 段格式：分 时 日 月 周，示例：*/15 * * * *）'),
+    status: z.union([z.literal(0), z.literal(1)]).optional().default(1),
+    remark: z.string().trim().max(200).optional().default(''),
+  });
+
+  const serializeJob = (job: JobRecord) => ({
+    ...job,
+    nextRunAt: job.status === 1 ? computeNextRunIso(job.cronExpr) : null,
+  });
+
+  router.get('/jobs/stats', requirePermission('system:job:list'), (_req, res) => {
+    const db = getDb();
+    const todayKey = new Date().toISOString().slice(0, 10);
+    let activeJobs = 0;
+    let pausedJobs = 0;
+    for (const j of db.jobs) {
+      if (j.status === 1) activeJobs += 1;
+      else pausedJobs += 1;
+    }
+    let todayRuns = 0;
+    let todayFailed = 0;
+    for (const l of db.jobLogs) {
+      if (l.executedAt.slice(0, 10) === todayKey) {
+        todayRuns += 1;
+        if (l.status === 'failed') todayFailed += 1;
+      }
+    }
+    sendResponse(res, 200, 'success', {
+      totalJobs: db.jobs.length,
+      activeJobs,
+      pausedJobs,
+      todayRuns,
+      todayFailed,
+      targets: JOB_TARGETS,
+    });
+  });
+
+  router.get('/jobs/logs', requirePermission('system:job:list'), (req, res) => {
+    const db = getDb();
+    const { page, pageSize } = parsePagination(req.query);
+    const jobIdParam = String(req.query.jobId ?? '').trim();
+    const jobId = jobIdParam ? Number(jobIdParam) : null;
+    const status = String(req.query.status ?? '').trim();
+    const triggerType = String(req.query.triggerType ?? '').trim();
+    const keyword = String(req.query.keyword ?? '').trim().toLowerCase();
+
+    const filtered = db.jobLogs
+      .filter((l) => {
+        if (jobId && Number.isFinite(jobId) && l.jobId !== jobId) return false;
+        if ((status === 'success' || status === 'failed') && l.status !== status) return false;
+        if ((triggerType === 'auto' || triggerType === 'manual') && l.triggerType !== triggerType) {
+          return false;
+        }
+        if (keyword) {
+          return (
+            l.jobName.toLowerCase().includes(keyword) ||
+            l.invokeTarget.toLowerCase().includes(keyword) ||
+            l.message.toLowerCase().includes(keyword) ||
+            l.triggeredBy.toLowerCase().includes(keyword)
+          );
+        }
+        return true;
+      })
+      .sort((a, b) => b.id - a.id);
+
+    const start = (page - 1) * pageSize;
+    sendResponse(res, 200, 'success', filtered.slice(start, start + pageSize), filtered.length);
+  });
+
+  router.delete('/jobs/logs/clear', requirePermission('system:job:delete'), (req, res) => {
+    const db = getDb();
+    const jobIdParam = String(req.query.jobId ?? '').trim();
+    const jobId = jobIdParam ? Number(jobIdParam) : null;
+    const before = db.jobLogs.length;
+    if (jobId && Number.isFinite(jobId)) {
+      db.jobLogs = db.jobLogs.filter((l) => l.jobId !== jobId);
+    } else {
+      db.jobLogs = [];
+    }
+    const removed = before - db.jobLogs.length;
+    persistDb(db);
+    sendResponse(res, 200, `已清空 ${removed} 条执行日志`, { removed });
+  });
+
+  router.get('/jobs', requirePermission('system:job:list'), (req, res) => {
+    const db = getDb();
+    const { page, pageSize } = parsePagination(req.query);
+    const keyword = String(req.query.keyword ?? '').trim().toLowerCase();
+    const jobGroup = String(req.query.jobGroup ?? '').trim();
+    const statusFilter = String(req.query.status ?? '').trim();
+
+    const filtered = db.jobs
+      .filter((j) => {
+        if (jobGroup && j.jobGroup !== jobGroup) return false;
+        if ((statusFilter === '0' || statusFilter === '1') && String(j.status) !== statusFilter) {
+          return false;
+        }
+        if (keyword) {
+          return (
+            j.jobName.toLowerCase().includes(keyword) ||
+            j.invokeTarget.toLowerCase().includes(keyword) ||
+            j.cronExpr.toLowerCase().includes(keyword) ||
+            j.remark.toLowerCase().includes(keyword)
+          );
+        }
+        return true;
+      })
+      .sort((a, b) => a.id - b.id);
+
+    const start = (page - 1) * pageSize;
+    sendResponse(
+      res,
+      200,
+      'success',
+      filtered.slice(start, start + pageSize).map(serializeJob),
+      filtered.length,
+    );
+  });
+
+  router.post('/jobs', requirePermission('system:job:create'), (req, res) => {
+    const parsed = jobSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const db = getDb();
+    const nowIso = new Date().toISOString();
+    db.seq.jobs += 1;
+    const job: JobRecord = {
+      id: db.seq.jobs,
+      jobName: parsed.data.jobName,
+      jobGroup: parsed.data.jobGroup,
+      invokeTarget: parsed.data.invokeTarget,
+      cronExpr: parsed.data.cronExpr,
+      status: parsed.data.status,
+      remark: parsed.data.remark,
+      runCount: 0,
+      failCount: 0,
+      lastRunAt: null,
+      lastRunStatus: null,
+      lastRunMessage: '',
+      createdBy: req.auth!.user.username,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    db.jobs.push(job);
+    persistDb(db);
+    sendResponse(res, 200, '定时任务已创建', serializeJob(job));
+  });
+
+  router.put('/jobs/:id', requirePermission('system:job:update'), (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = jobSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const db = getDb();
+    const job = db.jobs.find((j) => j.id === id);
+    if (!job) {
+      sendResponse(res, 404, '定时任务不存在', null);
+      return;
+    }
+    job.jobName = parsed.data.jobName;
+    job.jobGroup = parsed.data.jobGroup;
+    job.invokeTarget = parsed.data.invokeTarget;
+    job.cronExpr = parsed.data.cronExpr;
+    job.status = parsed.data.status;
+    job.remark = parsed.data.remark;
+    job.updatedAt = new Date().toISOString();
+    persistDb(db);
+    sendResponse(res, 200, '定时任务已更新', serializeJob(job));
+  });
+
+  router.patch('/jobs/:id/status', requirePermission('system:job:update'), (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = z.object({ status: z.union([z.literal(0), z.literal(1)]) }).safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, '状态参数不合法', null);
+      return;
+    }
+    const db = getDb();
+    const job = db.jobs.find((j) => j.id === id);
+    if (!job) {
+      sendResponse(res, 404, '定时任务不存在', null);
+      return;
+    }
+    job.status = parsed.data.status;
+    job.updatedAt = new Date().toISOString();
+    persistDb(db);
+    sendResponse(res, 200, job.status === 1 ? '任务已启用调度' : '任务已暂停调度', serializeJob(job));
+  });
+
+  router.post('/jobs/:id/run', requirePermission('system:job:run'), (req, res) => {
+    const id = Number(req.params.id);
+    const result = runJobById(id, 'manual', req.auth!.user.username);
+    if (!result) {
+      sendResponse(res, 404, '定时任务不存在', null);
+      return;
+    }
+    sendResponse(res, 200, result.log.message, {
+      job: serializeJob(result.job),
+      log: result.log,
+    });
+  });
+
+  router.delete('/jobs/:id', requirePermission('system:job:delete'), (req, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const idx = db.jobs.findIndex((j) => j.id === id);
+    if (idx === -1) {
+      sendResponse(res, 404, '定时任务不存在', null);
+      return;
+    }
+    db.jobs.splice(idx, 1);
+    db.jobLogs = db.jobLogs.filter((l) => l.jobId !== id);
+    persistDb(db);
+    sendResponse(res, 200, '定时任务已删除', null);
+  });
+
+  startJobScheduler();
 
   // API 404 fallback
   router.use((_req, res) => {

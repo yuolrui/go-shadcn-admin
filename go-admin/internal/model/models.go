@@ -249,4 +249,40 @@ type IpRule struct {
 
 func (IpRule) TableName() string { return "ip_rules" }
 
+type ScheduledJob struct {
+	ID             int64      `gorm:"primaryKey;autoIncrement" json:"id"`
+	JobName        string     `gorm:"column:job_name;size:60;not null" json:"jobName"`
+	JobGroup       string     `gorm:"column:job_group;size:20;not null;default:'system';index" json:"jobGroup"`
+	InvokeTarget   string     `gorm:"column:invoke_target;size:80;not null" json:"invokeTarget"`
+	CronExpr       string     `gorm:"column:cron_expr;size:64;not null" json:"cronExpr"`
+	Status         int16      `gorm:"column:status;not null;default:1;index" json:"status"`
+	Remark         string     `gorm:"column:remark;size:200;not null;default:''" json:"remark"`
+	RunCount       int64      `gorm:"column:run_count;not null;default:0" json:"runCount"`
+	FailCount      int64      `gorm:"column:fail_count;not null;default:0" json:"failCount"`
+	LastRunAt      *time.Time `gorm:"column:last_run_at" json:"lastRunAt"`
+	LastRunStatus  *string    `gorm:"column:last_run_status;size:16" json:"lastRunStatus"`
+	LastRunMessage string     `gorm:"column:last_run_message;size:512;not null;default:''" json:"lastRunMessage"`
+	CreatedBy      string     `gorm:"column:created_by;size:50;not null;default:''" json:"createdBy"`
+	CreatedAt      time.Time  `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
+	UpdatedAt      time.Time  `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
+}
+
+func (ScheduledJob) TableName() string { return "jobs" }
+
+type JobLog struct {
+	ID           int64     `gorm:"primaryKey;autoIncrement" json:"id"`
+	JobID        int64     `gorm:"column:job_id;not null;index" json:"jobId"`
+	JobName      string    `gorm:"column:job_name;size:60;not null" json:"jobName"`
+	JobGroup     string    `gorm:"column:job_group;size:20;not null;default:'system'" json:"jobGroup"`
+	InvokeTarget string    `gorm:"column:invoke_target;size:80;not null" json:"invokeTarget"`
+	TriggerType  string    `gorm:"column:trigger_type;size:16;not null;default:'auto'" json:"triggerType"`
+	Status       string    `gorm:"column:status;size:16;not null;default:'success';index" json:"status"`
+	Message      string    `gorm:"column:message;size:512;not null;default:''" json:"message"`
+	DurationMs   int       `gorm:"column:duration_ms;not null;default:0" json:"durationMs"`
+	TriggeredBy  string    `gorm:"column:triggered_by;size:50;not null;default:''" json:"triggeredBy"`
+	ExecutedAt   time.Time `gorm:"column:executed_at;autoCreateTime;index" json:"executedAt"`
+}
+
+func (JobLog) TableName() string { return "job_logs" }
+
 

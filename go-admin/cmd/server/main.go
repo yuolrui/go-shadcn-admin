@@ -12,6 +12,7 @@ import (
 	"go-admin/internal/config"
 	"go-admin/internal/database"
 	"go-admin/internal/router"
+	"go-admin/internal/service"
 
 	"github.com/gin-gonic/gin"
 	"go.uber.org/zap"
@@ -44,6 +45,10 @@ func main() {
 	gin.SetMode(cfg.GinMode)
 	engine := router.New(cfg, db)
 
+	schedCtx, schedCancel := context.WithCancel(context.Background())
+	defer schedCancel()
+	service.NewJobService(db, service.NewConfigService(db)).StartScheduler(schedCtx)
+
 	srv := &http.Server{
 		Addr:              ":" + cfg.AppPort,
 		Handler:           engine,
@@ -65,6 +70,7 @@ func main() {
 	<-quit
 
 	log.Info("shutting down go-admin server...")
+	schedCancel()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(ctx); err != nil {
