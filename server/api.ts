@@ -8,12 +8,14 @@ import {
   verifyJwt,
   verifyPassword,
 } from './crypto.ts';
+import { evaluateIpRules, isIpRuleActive, isValidIpOrCidr, normalizeIp } from './ip.ts';
 import { getConfigNumber, getConfigValue, getDb, persistDb } from './store.ts';
 import { buildDeptTree, buildMenuTree, collectDeptDescendantIds, collectDescendantIds } from './tree.ts';
 import type {
   ConfigRecord,
   DataScope,
   DeptRecord,
+  IpRuleRecord,
   LoginLogRecord,
   LoginLogStatus,
   NoticeRecord,
@@ -323,6 +325,11 @@ function inferActionName(method: string, pathStr: string): string {
   if (pathStr.includes('/sessions/user') && pathStr.endsWith('/revoke-all')) return '强退用户全部会话';
   if (pathStr.startsWith('/api/v1/auth/sessions') && method === 'DELETE') return '下线本人设备会话';
   if (pathStr.startsWith('/api/v1/sessions') && method === 'DELETE') return '强制下线会话';
+  if (pathStr.includes('/ip-rules/test')) return '测试 IP 规则';
+  if (pathStr.includes('/ip-rules') && pathStr.endsWith('/status')) return '启停 IP 规则';
+  if (pathStr.startsWith('/api/v1/ip-rules')) {
+    return method === 'POST' ? '新增 IP 规则' : method === 'PUT' ? '编辑 IP 规则' : '删除 IP 规则';
+  }
   if (pathStr.startsWith('/api/v1/dicts')) {
     return method === 'POST' ? '新增字典类型' : method === 'PUT' ? '编辑字典类型' : '删除字典类型';
   }
@@ -688,6 +695,33 @@ function getFilteredLogs(query: Request['query'], auth: AuthContext) {
 export function createApiRouter() {
   const router = express.Router();
   router.use(operationLogMiddleware);
+
+  // Enforce IP allow/deny rules before authentication (skipping public site config)
+  router.use((req, res, next) => {
+    if (req.path === '/public/site-config' && req.method === 'GET') {
+      next();
+      return;
+    }
+    const db = getDb();
+    const clientIp = normalizeIp(getClientIp(req));
+    const evalResult = evaluateIpRules(clientIp, db.ipRules);
+    if (evalResult.matchedRule) {
+      const nowIso = new Date().toISOString();
+      const prevHitMs = evalResult.matchedRule.lastHitAt
+        ? new Date(evalResult.matchedRule.lastHitAt).getTime()
+        : 0;
+      evalResult.matchedRule.hitCount += 1;
+      evalResult.matchedRule.lastHitAt = nowIso;
+      if (!evalResult.allowed || Date.now() - prevHitMs > 60_000) {
+        persistDb(db);
+      }
+    }
+    if (!evalResult.allowed) {
+      sendResponse(res, 403, `您的 IP 地址（${clientIp}）已被系统安全策略限制访问`, null);
+      return;
+    }
+    next();
+  });
 
   // ==================== PUBLIC SITE CONFIG ====================
   router.get('/public/site-config', (_req, res) => {
@@ -2690,6 +2724,249 @@ export function createApiRouter() {
     const start = (page - 1) * pageSize;
     const paged = filtered.slice(start, start + pageSize).map(serializeLoginLog);
     sendResponse(res, 200, 'success', paged, filtered.length);
+  });
+
+  // ==================== IP ACCESS CONTROL (Allowlist / Denylist) ====================
+  const ipRuleSchema = z.object({
+    ipCidr: z
+      .string()
+      .trim()
+      .min(2, '请输入有效的 IP 或 CIDR 网段')
+      .max(64, 'IP/网段长度不能超过 64 位')
+      .refine((v) => isValidIpOrCidr(v), 'IP 或 CIDR 格式无效（示例：192.168.1.10 或 10.24.0.0/16）'),
+    ruleType: z.enum(['allow', 'deny']),
+    status: z.union([z.literal(0), z.literal(1)]).optional().default(1),
+    expiresAt: z.string().trim().nullable().optional().default(null),
+    remark: z.string().trim().max(200).optional().default(''),
+  });
+
+  const normalizeExpiresAt = (raw: string | null | undefined): string | null | 'INVALID' => {
+    if (!raw) return null;
+    const ms = new Date(raw).getTime();
+    if (!Number.isFinite(ms)) return 'INVALID';
+    return new Date(ms).toISOString();
+  };
+
+  router.get('/ip-rules/stats', requirePermission('system:ip_rule:list'), (req, res) => {
+    const db = getDb();
+    const nowMs = Date.now();
+    let activeAllow = 0;
+    let activeDeny = 0;
+    let totalHits = 0;
+    for (const r of db.ipRules) {
+      totalHits += r.hitCount;
+      if (isIpRuleActive(r, nowMs)) {
+        if (r.ruleType === 'allow') activeAllow += 1;
+        else activeDeny += 1;
+      }
+    }
+    sendResponse(res, 200, 'success', {
+      totalRules: db.ipRules.length,
+      activeAllow,
+      activeDeny,
+      totalHits,
+      clientIp: normalizeIp(getClientIp(req)),
+    });
+  });
+
+  router.post('/ip-rules/test', requirePermission('system:ip_rule:list'), (req, res) => {
+    const parsed = z
+      .object({
+        ip: z
+          .string()
+          .trim()
+          .min(2, '请输入待测试的 IP 地址')
+          .max(64)
+          .refine((v) => isValidIpOrCidr(v) && !v.includes('/'), '请输入单个有效的 IPv4/IPv6 地址'),
+      })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const db = getDb();
+    const ip = normalizeIp(parsed.data.ip);
+    const result = evaluateIpRules(ip, db.ipRules);
+    sendResponse(res, 200, 'success', {
+      ip,
+      allowed: result.allowed,
+      reason: result.reason,
+      matchedRule: result.matchedRule,
+    });
+  });
+
+  router.get('/ip-rules', requirePermission('system:ip_rule:list'), (req, res) => {
+    const db = getDb();
+    const { page, pageSize } = parsePagination(req.query);
+    const keyword = String(req.query.keyword ?? '').trim().toLowerCase();
+    const ruleType = String(req.query.ruleType ?? '').trim();
+    const statusFilter = String(req.query.status ?? '').trim();
+
+    const filtered = db.ipRules
+      .filter((r) => {
+        if (ruleType && r.ruleType !== ruleType) return false;
+        if ((statusFilter === '0' || statusFilter === '1') && String(r.status) !== statusFilter) {
+          return false;
+        }
+        if (keyword) {
+          return (
+            r.ipCidr.toLowerCase().includes(keyword) ||
+            r.remark.toLowerCase().includes(keyword) ||
+            r.createdBy.toLowerCase().includes(keyword)
+          );
+        }
+        return true;
+      })
+      .sort((a, b) => b.id - a.id);
+
+    const start = (page - 1) * pageSize;
+    sendResponse(res, 200, 'success', filtered.slice(start, start + pageSize), filtered.length);
+  });
+
+  router.post('/ip-rules', requirePermission('system:ip_rule:create'), (req, res) => {
+    const parsed = ipRuleSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const expiresAt = normalizeExpiresAt(parsed.data.expiresAt);
+    if (expiresAt === 'INVALID') {
+      sendResponse(res, 400, '过期时间格式不合法', null);
+      return;
+    }
+    const db = getDb();
+    const ipCidr = normalizeIp(parsed.data.ipCidr);
+    if (db.ipRules.some((r) => r.ipCidr.toLowerCase() === ipCidr.toLowerCase() && r.ruleType === parsed.data.ruleType)) {
+      sendResponse(res, 409, '相同类型与 IP/网段的规则已存在', null);
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const draftRule: IpRuleRecord = {
+      id: -1,
+      ipCidr,
+      ruleType: parsed.data.ruleType,
+      status: parsed.data.status,
+      expiresAt,
+      hitCount: 0,
+      lastHitAt: null,
+      remark: parsed.data.remark,
+      createdBy: req.auth!.user.username,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    const callerIp = normalizeIp(getClientIp(req));
+    if (draftRule.ruleType === 'deny' && draftRule.status === 1) {
+      const testRes = evaluateIpRules(callerIp, [...db.ipRules, draftRule]);
+      if (!testRes.allowed) {
+        sendResponse(res, 400, `该规则将拦截您当前 IP（${callerIp}），为防止误锁已拒绝保存，请先添加白名单`, null);
+        return;
+      }
+    }
+
+    db.seq.ipRules += 1;
+    const created: IpRuleRecord = { ...draftRule, id: db.seq.ipRules };
+    db.ipRules.push(created);
+    persistDb(db);
+    sendResponse(res, 200, 'IP 访问规则已创建', created);
+  });
+
+  router.put('/ip-rules/:id', requirePermission('system:ip_rule:update'), (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = ipRuleSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const expiresAt = normalizeExpiresAt(parsed.data.expiresAt);
+    if (expiresAt === 'INVALID') {
+      sendResponse(res, 400, '过期时间格式不合法', null);
+      return;
+    }
+    const db = getDb();
+    const rule = db.ipRules.find((r) => r.id === id);
+    if (!rule) {
+      sendResponse(res, 404, '规则不存在', null);
+      return;
+    }
+    const ipCidr = normalizeIp(parsed.data.ipCidr);
+    if (
+      db.ipRules.some(
+        (r) => r.id !== id && r.ipCidr.toLowerCase() === ipCidr.toLowerCase() && r.ruleType === parsed.data.ruleType,
+      )
+    ) {
+      sendResponse(res, 409, '相同类型与 IP/网段的规则已存在', null);
+      return;
+    }
+
+    const simulated: IpRuleRecord = {
+      ...rule,
+      ipCidr,
+      ruleType: parsed.data.ruleType,
+      status: parsed.data.status,
+      expiresAt,
+      remark: parsed.data.remark,
+    };
+    const callerIp = normalizeIp(getClientIp(req));
+    if (simulated.ruleType === 'deny' && simulated.status === 1) {
+      const others = db.ipRules.filter((r) => r.id !== id);
+      const testRes = evaluateIpRules(callerIp, [...others, simulated]);
+      if (!testRes.allowed) {
+        sendResponse(res, 400, `该规则将拦截您当前 IP（${callerIp}），为防止误锁已拒绝保存`, null);
+        return;
+      }
+    }
+
+    rule.ipCidr = ipCidr;
+    rule.ruleType = parsed.data.ruleType;
+    rule.status = parsed.data.status;
+    rule.expiresAt = expiresAt;
+    rule.remark = parsed.data.remark;
+    rule.updatedAt = new Date().toISOString();
+    persistDb(db);
+    sendResponse(res, 200, 'IP 访问规则已更新', rule);
+  });
+
+  router.patch('/ip-rules/:id/status', requirePermission('system:ip_rule:update'), (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = z.object({ status: z.union([z.literal(0), z.literal(1)]) }).safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, '状态参数不合法', null);
+      return;
+    }
+    const db = getDb();
+    const rule = db.ipRules.find((r) => r.id === id);
+    if (!rule) {
+      sendResponse(res, 404, '规则不存在', null);
+      return;
+    }
+    if (parsed.data.status === 1 && rule.ruleType === 'deny') {
+      const callerIp = normalizeIp(getClientIp(req));
+      const others = db.ipRules.filter((r) => r.id !== id);
+      const testRes = evaluateIpRules(callerIp, [...others, { ...rule, status: 1 }]);
+      if (!testRes.allowed) {
+        sendResponse(res, 400, `启用该规则将拦截您当前 IP（${callerIp}），已拒绝操作`, null);
+        return;
+      }
+    }
+    rule.status = parsed.data.status;
+    rule.updatedAt = new Date().toISOString();
+    persistDb(db);
+    sendResponse(res, 200, rule.status === 1 ? '规则已启用' : '规则已停用', rule);
+  });
+
+  router.delete('/ip-rules/:id', requirePermission('system:ip_rule:delete'), (req, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const idx = db.ipRules.findIndex((r) => r.id === id);
+    if (idx === -1) {
+      sendResponse(res, 404, '规则不存在', null);
+      return;
+    }
+    db.ipRules.splice(idx, 1);
+    persistDb(db);
+    sendResponse(res, 200, 'IP 访问规则已删除', null);
   });
 
   // API 404 fallback

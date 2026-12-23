@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Download, RefreshCw, RotateCcw, Search } from 'lucide-react';
+import { Ban, Download, RefreshCw, RotateCcw, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { AuthButton } from '@/src/components/business/auth-button';
+import { ConfirmDialog } from '@/src/components/business/confirm-dialog';
 import { DataTable } from '@/src/components/business/data-table';
 import { StatCard } from '@/src/components/business/stat-card';
 import { StatusText } from '@/src/components/business/status-text';
@@ -27,6 +28,7 @@ const STATUS_META: Record<
 };
 
 export function LoginLogPage() {
+  const queryClient = useQueryClient();
   const { dataScope } = useAuth();
   const [draft, setDraft] = useState({
     keyword: '',
@@ -38,6 +40,26 @@ export function LoginLogPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [exporting, setExporting] = useState(false);
+  const [banTarget, setBanTarget] = useState<LoginLogDTO | null>(null);
+
+  const banIpMutation = useMutation({
+    mutationFn: (log: LoginLogDTO) =>
+      apiRequest('post', '/ip-rules', {
+        data: {
+          ipCidr: log.ip,
+          ruleType: 'deny',
+          status: 1,
+          expiresAt: null,
+          remark: `由登录日志 #${log.id} 一键封禁（账号：${log.username}）`,
+        },
+      }),
+    onSuccess: async (_res, log) => {
+      toast.success(`已将 ${log.ip} 加入黑名单`);
+      setBanTarget(null);
+      await queryClient.invalidateQueries({ queryKey: ['ip-rules'] });
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
 
   const statsQuery = useQuery({
     queryKey: ['login-logs', 'stats'],
@@ -173,6 +195,29 @@ export function LoginLogPage() {
             {formatDateTime(row.original.createdAt)}
           </span>
         ),
+      },
+      {
+        id: 'actions',
+        header: '安全处置',
+        enableSorting: false,
+        cell: ({ row }) => {
+          const item = row.original;
+          if (!item.ip || (item.status !== 'failed' && item.status !== 'locked')) {
+            return <span className="text-xs text-muted-foreground">-</span>;
+          }
+          return (
+            <AuthButton
+              permission="system:ip_rule:create"
+              variant="outline"
+              size="sm"
+              className="h-7 px-2 text-xs text-destructive hover:text-destructive whitespace-nowrap"
+              onClick={() => setBanTarget(item)}
+            >
+              <Ban className="h-3 w-3" />
+              封禁 IP
+            </AuthButton>
+          );
+        },
       },
     ],
     [],
@@ -314,6 +359,21 @@ export function LoginLogPage() {
             setPageSize(next);
             setPage(1);
           },
+        }}
+      />
+
+      <ConfirmDialog
+        open={banTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !banIpMutation.isPending) setBanTarget(null);
+        }}
+        destructive
+        loading={banIpMutation.isPending}
+        title="封禁异常来源 IP"
+        confirmLabel="加入黑名单"
+        description={`确定将 IP「${banTarget?.ip ?? ''}」（关联异常登录账号：${banTarget?.username ?? '-'}）加入黑名单拦截规则吗？系统会自动校验防止误锁您当前 IP。`}
+        onConfirm={() => {
+          if (banTarget) banIpMutation.mutate(banTarget);
         }}
       />
     </div>

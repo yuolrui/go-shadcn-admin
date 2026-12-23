@@ -6,6 +6,7 @@ import { DashboardPage } from '@/src/pages/dashboard';
 import { DeptPage } from '@/src/pages/dept';
 import { DictPage } from '@/src/pages/dict';
 import { ForbiddenPage } from '@/src/pages/error/forbidden';
+import { IpRulePage } from '@/src/pages/ip-rule';
 import { NotFoundPage } from '@/src/pages/error/not-found';
 import { LogPage } from '@/src/pages/log';
 import { LoginLogPage } from '@/src/pages/login-log';
@@ -114,6 +115,14 @@ export function AppRoutes() {
           element={
             <RequirePermission permission="system:login_log:list">
               <LoginLogPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/system/ip-rules"
+          element={
+            <RequirePermission permission="system:ip_rule:list">
+              <IpRulePage />
             </RequirePermission>
           }
         />

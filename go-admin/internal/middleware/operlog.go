@@ -70,6 +70,12 @@ func inferAction(method, path string) string {
 		return "下线本人设备会话"
 	case method == http.MethodDelete && strings.HasPrefix(path, "/api/v1/sessions/"):
 		return "强制下线会话"
+	case strings.Contains(path, "/ip-rules/test"):
+		return "测试 IP 访问规则"
+	case strings.Contains(path, "/ip-rules") && strings.HasSuffix(path, "/status"):
+		return "启停 IP 访问规则"
+	case strings.HasPrefix(path, "/api/v1/ip-rules"):
+		return crudVerb(method, "IP 访问规则")
 	default:
 		return method + " " + path
 	}

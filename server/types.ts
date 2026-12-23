@@ -201,6 +201,22 @@ export interface LoginLogRecord {
   createdAt: string;
 }
 
+export type IpRuleType = 'allow' | 'deny';
+
+export interface IpRuleRecord {
+  id: number;
+  ipCidr: string;
+  ruleType: IpRuleType;
+  status: number; // 1 enabled, 0 disabled
+  expiresAt: string | null;
+  hitCount: number;
+  lastHitAt: string | null;
+  remark: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface DatabaseState {
   seq: {
     users: number;
@@ -213,6 +229,7 @@ export interface DatabaseState {
     configs: number;
     notices: number;
     loginLogs: number;
+    ipRules: number;
   };
   users: UserRecord[];
   roles: RoleRecord[];
@@ -228,5 +245,7 @@ export interface DatabaseState {
   noticeReads: NoticeReadRecord[];
   sessions: SessionRecord[];
   loginLogs: LoginLogRecord[];
+  ipRules: IpRuleRecord[];
 }
+
 

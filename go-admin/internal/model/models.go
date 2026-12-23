@@ -233,4 +233,20 @@ type LoginLog struct {
 
 func (LoginLog) TableName() string { return "login_logs" }
 
+type IpRule struct {
+	ID        int64      `gorm:"primaryKey;autoIncrement" json:"id"`
+	IpCidr    string     `gorm:"column:ip_cidr;size:64;not null" json:"ipCidr"`
+	RuleType  string     `gorm:"column:rule_type;size:16;not null;index" json:"ruleType"`
+	Status    int16      `gorm:"column:status;not null;default:1;index" json:"status"`
+	ExpiresAt *time.Time `gorm:"column:expires_at;index" json:"expiresAt"`
+	HitCount  int64      `gorm:"column:hit_count;not null;default:0" json:"hitCount"`
+	LastHitAt *time.Time `gorm:"column:last_hit_at" json:"lastHitAt"`
+	Remark    string     `gorm:"column:remark;size:200;not null;default:''" json:"remark"`
+	CreatedBy string     `gorm:"column:created_by;size:50;not null;default:''" json:"createdBy"`
+	CreatedAt time.Time  `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
+	UpdatedAt time.Time  `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
+}
+
+func (IpRule) TableName() string { return "ip_rules" }
+
 

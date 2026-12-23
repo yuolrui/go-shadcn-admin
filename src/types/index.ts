@@ -276,4 +276,36 @@ export interface LoginLogStatsDTO {
   uniqueIps: number;
 }
 
+export type IpRuleType = 'allow' | 'deny';
+
+export interface IpRuleDTO {
+  id: number;
+  ipCidr: string;
+  ruleType: IpRuleType;
+  status: number;
+  expiresAt: string | null;
+  hitCount: number;
+  lastHitAt: string | null;
+  remark: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface IpRuleStatsDTO {
+  totalRules: number;
+  activeAllow: number;
+  activeDeny: number;
+  totalHits: number;
+  clientIp: string;
+}
+
+export interface IpRuleTestResultDTO {
+  ip: string;
+  allowed: boolean;
+  reason: string;
+  matchedRule: IpRuleDTO | null;
+}
+
+
 

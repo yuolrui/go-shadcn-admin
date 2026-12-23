@@ -62,5 +62,12 @@
 | 登录日志 | GET | `/api/v1/login-logs/stats` | `system:login_log:list` | 按数据权限统计今日登录尝试/成功/异常、累计锁定告警及去重 IP 数 |
 | 登录日志 | GET | `/api/v1/login-logs` | `system:login_log:list` | 只读安全审计分页查询（keyword, status, startDate, endDate；按数据权限过滤） |
 | 登录日志 | GET | `/api/v1/login-logs/export` | `system:login_log:export` | 按当前筛选条件与数据权限导出 CSV（UTF-8 BOM，防公式注入） |
+| IP 访问控制 | GET | `/api/v1/ip-rules/stats` | `system:ip_rule:list` | 统计规则总数、生效白/黑名单数、累计命中次数与当前请求 `clientIp` |
+| IP 访问控制 | POST | `/api/v1/ip-rules/test` | `system:ip_rule:list` | 在线测试单个 IP 命中结果（白名单优先于黑名单，默认放行） |
+| IP 访问控制 | GET | `/api/v1/ip-rules` | `system:ip_rule:list` | IP/CIDR 规则分页查询（keyword, ruleType, status） |
+| IP 访问控制 | POST | `/api/v1/ip-rules` | `system:ip_rule:create` | 新增白/黑名单规则（含防误锁本人 IP 校验与可选过期时间） |
+| IP 访问控制 | PUT | `/api/v1/ip-rules/:id` | `system:ip_rule:update` | 编辑 IP/CIDR 规则（含防误锁本人 IP 校验） |
+| IP 访问控制 | PATCH | `/api/v1/ip-rules/:id/status` | `system:ip_rule:update` | 启用/停用 IP 访问规则（启用黑名单时执行防误锁校验） |
+| IP 访问控制 | DELETE | `/api/v1/ip-rules/:id` | `system:ip_rule:delete` | 删除 IP 访问规则 |
 
 

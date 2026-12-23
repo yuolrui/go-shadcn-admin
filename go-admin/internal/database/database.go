@@ -52,6 +52,7 @@ func Connect(cfg *config.Config, log *zap.Logger) (*gorm.DB, error) {
 		&model.NoticeRead{},
 		&model.UserSession{},
 		&model.LoginLog{},
+		&model.IpRule{},
 	); err != nil {
 		return nil, fmt.Errorf("auto migrate: %w", err)
 	}
@@ -147,6 +148,10 @@ func seedIfEmpty(db *gorm.DB, log *zap.Logger) error {
 			{ID: 101, ParentID: 100, Name: "强退会话", Type: "button", PermissionKey: "system:session:revoke", Sort: 1, Status: 1},
 			{ID: 110, ParentID: 2, Name: "登录日志", Type: "menu", Path: "/system/login-logs", Component: "pages/login-log", Icon: "ShieldAlert", PermissionKey: "system:login_log:list", Sort: 9, Status: 1},
 			{ID: 111, ParentID: 110, Name: "导出登录日志", Type: "button", PermissionKey: "system:login_log:export", Sort: 1, Status: 1},
+			{ID: 120, ParentID: 2, Name: "IP 访问控制", Type: "menu", Path: "/system/ip-rules", Component: "pages/ip-rule", Icon: "ShieldBan", PermissionKey: "system:ip_rule:list", Sort: 10, Status: 1},
+			{ID: 121, ParentID: 120, Name: "新增规则", Type: "button", PermissionKey: "system:ip_rule:create", Sort: 1, Status: 1},
+			{ID: 122, ParentID: 120, Name: "编辑规则", Type: "button", PermissionKey: "system:ip_rule:update", Sort: 2, Status: 1},
+			{ID: 123, ParentID: 120, Name: "删除规则", Type: "button", PermissionKey: "system:ip_rule:delete", Sort: 3, Status: 1},
 		}
 		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&menus).Error; err != nil {
 			return err
@@ -157,10 +162,10 @@ func seedIfEmpty(db *gorm.DB, log *zap.Logger) error {
 		for _, m := range menus {
 			roleMenus = append(roleMenus, model.RoleMenu{RoleID: 1, MenuID: m.ID})
 		}
-		for _, mid := range []int64{1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94, 100, 101, 110} {
+		for _, mid := range []int64{1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94, 100, 101, 110, 120, 121, 122} {
 			roleMenus = append(roleMenus, model.RoleMenu{RoleID: 2, MenuID: mid})
 		}
-		for _, mid := range []int64{1, 2, 40, 50, 51, 60, 90, 100, 110, 111} {
+		for _, mid := range []int64{1, 2, 40, 50, 51, 60, 90, 100, 110, 111, 120} {
 			roleMenus = append(roleMenus, model.RoleMenu{RoleID: 3, MenuID: mid})
 		}
 		for _, mid := range []int64{1, 2, 10, 60} {
@@ -273,6 +278,24 @@ func seedIfEmpty(db *gorm.DB, log *zap.Logger) error {
 			{NoticeID: 2, DeptID: 6},
 		}).Error
 		syncSeq(db, "notices")
+	}
+
+	var ipRuleCount int64
+	db.Model(&model.IpRule{}).Count(&ipRuleCount)
+	if ipRuleCount == 0 {
+		now := time.Now().UTC()
+		h1 := now.Add(-1 * time.Hour)
+		m30 := now.Add(-30 * time.Minute)
+		d2 := now.AddDate(0, 0, -2)
+		ipRules := []model.IpRule{
+			{ID: 1, IpCidr: "10.24.0.0/16", RuleType: "allow", Status: 1, HitCount: 142, LastHitAt: &h1, Remark: "办公内网与堡垒机出口白名单网段", CreatedBy: "admin"},
+			{ID: 2, IpCidr: "198.51.100.23", RuleType: "deny", Status: 1, HitCount: 18, LastHitAt: &m30, Remark: "历史暴力破解告警来源 IP，永久封禁", CreatedBy: "admin"},
+			{ID: 3, IpCidr: "203.0.113.0/24", RuleType: "deny", Status: 0, HitCount: 3, LastHitAt: &d2, Remark: "测试环境扫描来源网段（当前已停用）", CreatedBy: "admin"},
+		}
+		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&ipRules).Error; err != nil {
+			return err
+		}
+		syncSeq(db, "ip_rules")
 	}
 
 	return nil

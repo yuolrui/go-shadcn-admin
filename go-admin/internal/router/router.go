@@ -35,6 +35,7 @@ func New(cfg *config.Config, db *gorm.DB) *gin.Engine {
 
 	api := r.Group("/api/v1")
 	api.Use(middleware.OperationLog(db, cfgSvc))
+	api.Use(middleware.IPGuard(db))
 
 	// Public endpoints
 	api.GET("/public/site-config", h.PublicSiteConfig)
@@ -137,6 +138,15 @@ func New(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	authed.GET("/login-logs/stats", middleware.RequirePermission("system:login_log:list"), h.LoginLogStats)
 	authed.GET("/login-logs/export", middleware.RequirePermission("system:login_log:export"), h.ExportLoginLogsCSV)
 	authed.GET("/login-logs", middleware.RequirePermission("system:login_log:list"), h.ListLoginLogs)
+
+	// IP access control (allowlist / denylist)
+	authed.GET("/ip-rules/stats", middleware.RequirePermission("system:ip_rule:list"), h.IPRuleStats)
+	authed.POST("/ip-rules/test", middleware.RequirePermission("system:ip_rule:list"), h.TestIPRule)
+	authed.GET("/ip-rules", middleware.RequirePermission("system:ip_rule:list"), h.ListIPRules)
+	authed.POST("/ip-rules", middleware.RequirePermission("system:ip_rule:create"), h.CreateIPRule)
+	authed.PUT("/ip-rules/:id", middleware.RequirePermission("system:ip_rule:update"), h.UpdateIPRule)
+	authed.PATCH("/ip-rules/:id/status", middleware.RequirePermission("system:ip_rule:update"), h.ToggleIPRuleStatus)
+	authed.DELETE("/ip-rules/:id", middleware.RequirePermission("system:ip_rule:delete"), h.DeleteIPRule)
 
 	r.NoRoute(func(c *gin.Context) {
 		response.Fail(c, http.StatusNotFound, "接口不存在")

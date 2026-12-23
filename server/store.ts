@@ -7,6 +7,7 @@ import type {
   DeptRecord,
   DictItemRecord,
   DictTypeRecord,
+  IpRuleRecord,
   LoginLogRecord,
   MenuRecord,
   NoticeReadRecord,
@@ -557,6 +558,119 @@ function createPhase2LoginLogMenus(baseTime: string): MenuRecord[] {
       status: 1,
       createdAt: baseTime,
       updatedAt: baseTime,
+    },
+  ];
+}
+
+function createPhase2IpRuleMenus(baseTime: string): MenuRecord[] {
+  return [
+    {
+      id: 120,
+      parentId: 2,
+      name: 'IP 访问控制',
+      type: 'menu',
+      path: '/system/ip-rules',
+      component: 'pages/ip-rule',
+      icon: 'ShieldBan',
+      permissionKey: 'system:ip_rule:list',
+      sort: 10,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 121,
+      parentId: 120,
+      name: '新增规则',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:ip_rule:create',
+      sort: 1,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 122,
+      parentId: 120,
+      name: '编辑规则',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:ip_rule:update',
+      sort: 2,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 123,
+      parentId: 120,
+      name: '删除规则',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:ip_rule:delete',
+      sort: 3,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+  ];
+}
+
+function createDefaultIpRules(baseTime: string): IpRuleRecord[] {
+  return [
+    {
+      id: 1,
+      ipCidr: '10.24.0.0/16',
+      ruleType: 'allow',
+      status: 1,
+      expiresAt: null,
+      hitCount: 142,
+      lastHitAt: daysAgoIso(0, 8, 55),
+      remark: '公司总部内网管理网段白名单（优先级高于黑名单）',
+      createdBy: 'admin',
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 2,
+      ipCidr: '198.51.100.23',
+      ruleType: 'deny',
+      status: 1,
+      expiresAt: null,
+      hitCount: 18,
+      lastHitAt: daysAgoIso(1, 21, 18),
+      remark: '连续暴力破解 root 账号触发人工封禁',
+      createdBy: 'admin',
+      createdAt: daysAgoIso(1, 21, 20),
+      updatedAt: daysAgoIso(1, 21, 20),
+    },
+    {
+      id: 3,
+      ipCidr: '203.0.113.0/24',
+      ruleType: 'deny',
+      status: 0,
+      expiresAt: null,
+      hitCount: 3,
+      lastHitAt: daysAgoIso(5, 13, 10),
+      remark: '外部扫描器探测来源网段（观察期后已暂存停用）',
+      createdBy: 'admin',
+      createdAt: daysAgoIso(6, 11, 0),
+      updatedAt: daysAgoIso(4, 9, 30),
     },
   ];
 }
@@ -1254,16 +1368,17 @@ function createInitialSeed(): DatabaseState {
     ...createPhase2NoticeMenus(baseTime),
     ...createPhase2SessionMenus(baseTime),
     ...createPhase2LoginLogMenus(baseTime),
+    ...createPhase2IpRuleMenus(baseTime),
   ];
 
   // Role -> Menu bindings
   const roleMenus: RoleMenuRecord[] = [
     // super_admin gets all menus
     ...menus.map((m) => ({ roleId: 1, menuId: m.id })),
-    // ops_admin: dashboard, users (all except delete), depts (list/create/update), dicts (all), configs (list/update), notices (list/create/update/publish), sessions (list/revoke), logs, login-logs (read), profile
-    ...[1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94, 100, 101, 110].map((menuId) => ({ roleId: 2, menuId })),
-    // auditor: dashboard, dicts (read), notices (read), sessions (read), logs (read + export), login-logs (read + export), profile
-    ...[1, 2, 40, 50, 51, 60, 90, 100, 110, 111].map((menuId) => ({ roleId: 3, menuId })),
+    // ops_admin: dashboard, users (all except delete), depts (list/create/update), dicts (all), configs (list/update), notices (list/create/update/publish), sessions (list/revoke), logs, login-logs (read), ip-rules (list/create/update), profile
+    ...[1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94, 100, 101, 110, 120, 121, 122].map((menuId) => ({ roleId: 2, menuId })),
+    // auditor: dashboard, dicts (read), notices (read), sessions (read), logs (read + export), login-logs (read + export), ip-rules (read), profile
+    ...[1, 2, 40, 50, 51, 60, 90, 100, 110, 111, 120].map((menuId) => ({ roleId: 3, menuId })),
     // user_viewer: dashboard, users (read ONLY), profile — tests RBAC 403 enforcement!
     ...[1, 2, 10, 60].map((menuId) => ({ roleId: 4, menuId })),
   ];
@@ -1402,12 +1517,13 @@ function createInitialSeed(): DatabaseState {
   ];
 
   const loginLogs = createDefaultLoginLogs();
+  const ipRules = createDefaultIpRules(baseTime);
 
   return {
     seq: {
       users: users.length,
       roles: roles.length,
-      menus: 111,
+      menus: 123,
       depts: depts.length,
       dictTypes: dictTypes.length,
       dictItems: dictItems.length,
@@ -1415,6 +1531,7 @@ function createInitialSeed(): DatabaseState {
       configs: configs.length,
       notices: notices.length,
       loginLogs: loginLogs.length,
+      ipRules: ipRules.length,
     },
     users,
     roles,
@@ -1430,6 +1547,7 @@ function createInitialSeed(): DatabaseState {
     noticeReads,
     sessions: [] as SessionRecord[],
     loginLogs,
+    ipRules,
   };
 }
 
@@ -1651,6 +1769,39 @@ function ensurePhase2Migrations(state: DatabaseState): boolean {
       }
     }
     state.seq.menus = Math.max(state.seq.menus, 111);
+    dirty = true;
+  }
+
+  // Ensure IpRules array & IpRule menu items exist for existing stores
+  if (!Array.isArray(state.ipRules)) {
+    state.ipRules = createDefaultIpRules(now);
+    state.seq.ipRules = state.ipRules.length;
+    dirty = true;
+  }
+  if (typeof state.seq.ipRules !== 'number') {
+    state.seq.ipRules = state.ipRules.reduce((max, r) => Math.max(max, r.id), 0);
+    dirty = true;
+  }
+  const hasIpRuleMenu = state.menus.some((m) => m.path === '/system/ip-rules');
+  if (!hasIpRuleMenu) {
+    const ipRuleMenus = createPhase2IpRuleMenus(now);
+    for (const im of ipRuleMenus) {
+      if (!state.menus.some((m) => m.id === im.id)) {
+        state.menus.push(im);
+      }
+      if (!state.roleMenus.some((rm) => rm.roleId === 1 && rm.menuId === im.id)) {
+        state.roleMenus.push({ roleId: 1, menuId: im.id });
+      }
+    }
+    for (const mid of [120, 121, 122]) {
+      if (!state.roleMenus.some((rm) => rm.roleId === 2 && rm.menuId === mid)) {
+        state.roleMenus.push({ roleId: 2, menuId: mid });
+      }
+    }
+    if (!state.roleMenus.some((rm) => rm.roleId === 3 && rm.menuId === 120)) {
+      state.roleMenus.push({ roleId: 3, menuId: 120 });
+    }
+    state.seq.menus = Math.max(state.seq.menus, 123);
     dirty = true;
   }
 
