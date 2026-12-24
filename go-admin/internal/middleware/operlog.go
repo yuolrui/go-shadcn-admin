@@ -90,6 +90,18 @@ func inferAction(method, path string) string {
 		return "启停 API 密钥"
 	case strings.HasPrefix(path, "/api/v1/api-keys"):
 		return crudVerb(method, "API 密钥")
+	case strings.Contains(path, "/webhooks/deliveries/clear"):
+		return "清空 Webhook 投递日志"
+	case strings.Contains(path, "/webhooks/deliveries/") && strings.HasSuffix(path, "/retry"):
+		return "重试 Webhook 投递"
+	case strings.Contains(path, "/webhooks") && strings.HasSuffix(path, "/rotate-secret"):
+		return "轮换 Webhook 密钥"
+	case strings.Contains(path, "/webhooks") && strings.HasSuffix(path, "/test"):
+		return "测试发送 Webhook"
+	case strings.Contains(path, "/webhooks") && strings.HasSuffix(path, "/status"):
+		return "启停 Webhook 订阅"
+	case strings.HasPrefix(path, "/api/v1/webhooks"):
+		return crudVerb(method, "Webhook")
 	default:
 		return method + " " + path
 	}

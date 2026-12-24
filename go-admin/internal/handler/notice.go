@@ -508,6 +508,13 @@ func (h *Handlers) ToggleNoticeStatus(c *gin.Context) {
 	if notice.Status == 1 {
 		msg = "公告已发布"
 	}
+	h.WebhookSvc.DispatchEvent("notice.published", gin.H{
+		"id":         notice.ID,
+		"title":      notice.Title,
+		"status":     notice.Status,
+		"level":      notice.Level,
+		"targetType": notice.TargetType,
+	}, auth.User.Username)
 	c.JSON(http.StatusOK, response.Envelope{
 		Code: 200,
 		Msg:  msg,

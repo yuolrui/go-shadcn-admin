@@ -85,7 +85,17 @@
 | API 密钥 | PATCH | `/api/v1/api-keys/:id/status` | `system:api_key:update` | 启用或停用 API 密钥 |
 | API 密钥 | POST | `/api/v1/api-keys/:id/rotate` | `system:api_key:update` | 轮换密钥（旧密钥立即失效，仅返回一次新明文 `plainKey`） |
 | API 密钥 | DELETE | `/api/v1/api-keys/:id` | `system:api_key:delete` | 永久删除 API 密钥 |
+| Webhook | GET | `/api/v1/webhooks/stats` | `system:webhook:list` | 统计订阅总数、启用数、今日投递/失败数及可选事件清单 |
+| Webhook | GET | `/api/v1/webhooks/deliveries` | `system:webhook:list` | 投递日志分页查询（webhookId, event, status, keyword） |
+| Webhook | POST | `/api/v1/webhooks/deliveries/:id/retry` | `system:webhook:update` | 手动重试单次投递并记录新回执 |
+| Webhook | DELETE | `/api/v1/webhooks/deliveries/clear` | `system:webhook:delete` | 清空投递日志（支持可选 `?webhookId=` 仅清空单订阅） |
+| Webhook | GET | `/api/v1/webhooks` | `system:webhook:list` | 订阅分页查询（keyword, status；永不返回签名密钥） |
+| Webhook | POST | `/api/v1/webhooks` | `system:webhook:create` | 新增订阅（SSRF 校验 + 仅返回一次 `plainSecret`） |
+| Webhook | PUT | `/api/v1/webhooks/:id` | `system:webhook:update` | 编辑名称、回调 URL、订阅事件及备注 |
+| Webhook | PATCH | `/api/v1/webhooks/:id/status` | `system:webhook:update` | 启用或停用订阅 |
+| Webhook | POST | `/api/v1/webhooks/:id/rotate-secret` | `system:webhook:update` | 轮换签名密钥（仅返回一次新 `plainSecret`） |
+| Webhook | POST | `/api/v1/webhooks/:id/test` | `system:webhook:update` | 发送签名测试事件 `webhook.ping` 并返回投递回执 |
+| Webhook | DELETE | `/api/v1/webhooks/:id` | `system:webhook:delete` | 删除订阅及其关联投递日志 |
 
-> **开放接口鉴权**：外部集成可在请求头传递 `X-API-Key: gsk_...` 替代 Bearer JWT。服务端仅按「密钥授权范围 ∩ 所属账号权限」校验（不继承超管绕过），并实时校验启停状态、过期时间及来源 IP 白名单。
-
-
+> **开放接口鉴权**：外部集成可在请求头传递 `X-API-Key: gsk_...` 替代 Bearer JWT。服务端仅按「密钥授权范围 ∩ 所属账号权限」校验（不继承超管绕过），并实时校验启停状态、过期时间及来源 IP 白名单。  
+> **Webhook 验签**：出站请求携带 `X-Webhook-Event`、`X-Webhook-Delivery`、`X-Webhook-Timestamp`、`X-Webhook-Signature`（`sha256=HMAC_SHA256(secret, timestamp + "." + rawBody)`）。服务端强制拦截回环/私网/链路本地/保留地址及 3xx 重定向。

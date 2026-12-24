@@ -11,18 +11,20 @@ import (
 )
 
 type Handlers struct {
-	DB      *gorm.DB
-	Cfg     *service.ConfigService
-	AuthSvc *service.AuthService
-	Limiter *service.LoginLimiter
+	DB         *gorm.DB
+	Cfg        *service.ConfigService
+	AuthSvc    *service.AuthService
+	Limiter    *service.LoginLimiter
+	WebhookSvc *service.WebhookService
 }
 
-func New(db *gorm.DB, cfg *service.ConfigService, authSvc *service.AuthService, limiter *service.LoginLimiter) *Handlers {
+func New(db *gorm.DB, cfg *service.ConfigService, authSvc *service.AuthService, limiter *service.LoginLimiter, webhookSvc *service.WebhookService) *Handlers {
 	return &Handlers{
-		DB:      db,
-		Cfg:     cfg,
-		AuthSvc: authSvc,
-		Limiter: limiter,
+		DB:         db,
+		Cfg:        cfg,
+		AuthSvc:    authSvc,
+		Limiter:    limiter,
+		WebhookSvc: webhookSvc,
 	}
 }
 

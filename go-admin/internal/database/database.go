@@ -57,6 +57,8 @@ func Connect(cfg *config.Config, log *zap.Logger) (*gorm.DB, error) {
 		&model.ScheduledJob{},
 		&model.JobLog{},
 		&model.ApiKey{},
+		&model.Webhook{},
+		&model.WebhookDelivery{},
 	); err != nil {
 		return nil, fmt.Errorf("auto migrate: %w", err)
 	}
@@ -165,6 +167,10 @@ func seedIfEmpty(db *gorm.DB, log *zap.Logger) error {
 			{ID: 141, ParentID: 140, Name: "新增密钥", Type: "button", PermissionKey: "system:api_key:create", Sort: 1, Status: 1},
 			{ID: 142, ParentID: 140, Name: "编辑与轮换", Type: "button", PermissionKey: "system:api_key:update", Sort: 2, Status: 1},
 			{ID: 143, ParentID: 140, Name: "删除密钥", Type: "button", PermissionKey: "system:api_key:delete", Sort: 3, Status: 1},
+			{ID: 144, ParentID: 2, Name: "Webhook 订阅", Type: "menu", Path: "/system/webhooks", Component: "pages/webhook", Icon: "Webhook", PermissionKey: "system:webhook:list", Sort: 13, Status: 1, KeepAlive: true},
+			{ID: 145, ParentID: 144, Name: "新增 Webhook", Type: "button", PermissionKey: "system:webhook:create", Sort: 1, Status: 1},
+			{ID: 146, ParentID: 144, Name: "编辑与测试", Type: "button", PermissionKey: "system:webhook:update", Sort: 2, Status: 1},
+			{ID: 147, ParentID: 144, Name: "删除 Webhook", Type: "button", PermissionKey: "system:webhook:delete", Sort: 3, Status: 1},
 		}
 		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&menus).Error; err != nil {
 			return err
@@ -175,10 +181,10 @@ func seedIfEmpty(db *gorm.DB, log *zap.Logger) error {
 		for _, m := range menus {
 			roleMenus = append(roleMenus, model.RoleMenu{RoleID: 1, MenuID: m.ID})
 		}
-		for _, mid := range []int64{1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94, 100, 101, 110, 120, 121, 122, 130, 131, 132, 134, 140, 141, 142} {
+		for _, mid := range []int64{1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94, 100, 101, 110, 120, 121, 122, 130, 131, 132, 134, 140, 141, 142, 144, 145, 146} {
 			roleMenus = append(roleMenus, model.RoleMenu{RoleID: 2, MenuID: mid})
 		}
-		for _, mid := range []int64{1, 2, 40, 50, 51, 60, 90, 100, 110, 111, 120, 130, 140} {
+		for _, mid := range []int64{1, 2, 40, 50, 51, 60, 90, 100, 110, 111, 120, 130, 140, 144} {
 			roleMenus = append(roleMenus, model.RoleMenu{RoleID: 3, MenuID: mid})
 		}
 		for _, mid := range []int64{1, 2, 10, 60} {
@@ -360,6 +366,37 @@ func seedIfEmpty(db *gorm.DB, log *zap.Logger) error {
 			return err
 		}
 		syncSeq(db, "api_keys")
+	}
+
+	var webhookCount int64
+	db.Model(&model.Webhook{}).Count(&webhookCount)
+	if webhookCount == 0 {
+		now := time.Now().UTC()
+		h1 := now.Add(-1 * time.Hour)
+		h2 := now.Add(-2 * time.Hour)
+		d1 := now.AddDate(0, 0, -1)
+		okSt := "success"
+		failSt := "failed"
+		code200 := 200
+		code502 := 502
+		webhooks := []model.Webhook{
+			{ID: 1, Name: "安全告警机器人回调", URL: "https://hooks.example.com/security-events", SecretMasked: "whsec_****...8a1f", SecretEnc: "", EventsJSON: `["ip_rule.created","api_key.created","api_key.rotated"]`, Status: 0, Remark: "示例订阅（默认停用且未置入密钥，请在轮换密钥并替换真实 HTTPS 回调地址后启用）", DeliveryCount: 2, FailCount: 0, LastDeliveryAt: &h1, LastDeliveryStatus: &okSt, LastStatusCode: &code200, CreatedBy: "admin"},
+			{ID: 2, Name: "协同平台公告推送", URL: "https://hooks.example.com/notices", SecretMasked: "whsec_****...3d9c", SecretEnc: "", EventsJSON: `["notice.published","role.updated"]`, Status: 0, Remark: "示例订阅（默认停用，可配置飞书/钉钉/自研网关回调地址）", DeliveryCount: 1, FailCount: 1, LastDeliveryAt: &d1, LastDeliveryStatus: &failSt, LastStatusCode: &code502, CreatedBy: "admin"},
+		}
+		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&webhooks).Error; err != nil {
+			return err
+		}
+		syncSeq(db, "webhooks")
+
+		deliveries := []model.WebhookDelivery{
+			{ID: 1, WebhookID: 1, WebhookName: "安全告警机器人回调", URL: "https://hooks.example.com/security-events", Event: "api_key.created", DeliveryID: "demo-deliv-0001", TriggerType: "event", Status: "success", StatusCode: &code200, DurationMs: 118, RequestPayload: `{"event":"api_key.created","data":{"name":"SIEM 审计日志采集"}}`, ResponseSnippet: `{"ok":true}`, TriggeredBy: "admin", DeliveredAt: h1},
+			{ID: 2, WebhookID: 1, WebhookName: "安全告警机器人回调", URL: "https://hooks.example.com/security-events", Event: "webhook.ping", DeliveryID: "demo-deliv-0002", TriggerType: "test", Status: "success", StatusCode: &code200, DurationMs: 92, RequestPayload: `{"event":"webhook.ping","data":{"message":"ping"}}`, ResponseSnippet: `{"ok":true}`, TriggeredBy: "admin", DeliveredAt: h2},
+			{ID: 3, WebhookID: 2, WebhookName: "协同平台公告推送", URL: "https://hooks.example.com/notices", Event: "notice.published", DeliveryID: "demo-deliv-0003", TriggerType: "event", Status: "failed", StatusCode: &code502, DurationMs: 304, RequestPayload: `{"event":"notice.published","data":{"title":"本周五 23:00 例行数据库维护窗口通知"}}`, ResponseSnippet: "Bad Gateway", ErrorMessage: "目标返回非 2xx 状态码（HTTP 502）", TriggeredBy: "admin", DeliveredAt: d1},
+		}
+		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&deliveries).Error; err != nil {
+			return err
+		}
+		syncSeq(db, "webhook_deliveries")
 	}
 
 	return nil

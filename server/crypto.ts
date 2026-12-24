@@ -127,7 +127,11 @@ const SENSITIVE_KEYS = new Set([
   'jwtsecret',
   'apikey',
   'plainkey',
+  'plainsecret',
+  'secretenc',
+  'signingsecret',
   'x-api-key',
+  'x-webhook-signature',
 ]);
 
 export function maskSensitive(value: unknown): unknown {
@@ -181,4 +185,58 @@ export function timingSafeEqualHex(a: string, b: string): boolean {
   } catch {
     return false;
   }
+}
+
+const WEBHOOK_ENC_KEY = crypto
+  .createHash('sha256')
+  .update(
+    process.env.WEBHOOK_ENC_KEY && process.env.WEBHOOK_ENC_KEY.trim().length >= 16
+      ? process.env.WEBHOOK_ENC_KEY.trim()
+      : JWT_SECRET_RAW,
+  )
+  .digest();
+
+export function generateWebhookSecret(): { plainSecret: string; secretMasked: string } {
+  const raw = crypto.randomBytes(16).toString('hex'); // 32 hex chars
+  const plainSecret = `whsec_${raw}`;
+  const secretMasked = `whsec_****...${raw.slice(-4)}`;
+  return { plainSecret, secretMasked };
+}
+
+export function encryptWebhookSecret(plainSecret: string): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', WEBHOOK_ENC_KEY, iv);
+  const encrypted = Buffer.concat([cipher.update(plainSecret, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `v1:${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
+}
+
+export function decryptWebhookSecret(stored: string): string | null {
+  if (!stored) return null;
+  const parts = stored.split(':');
+  if (parts.length !== 4 || parts[0] !== 'v1') return null;
+  try {
+    const [, ivHex, tagHex, dataHex] = parts;
+    const decipher = crypto.createDecipheriv(
+      'aes-256-gcm',
+      WEBHOOK_ENC_KEY,
+      Buffer.from(ivHex, 'hex'),
+    );
+    decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+    const decrypted = Buffer.concat([
+      decipher.update(Buffer.from(dataHex, 'hex')),
+      decipher.final(),
+    ]);
+    return decrypted.toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
+export function signWebhookPayload(plainSecret: string, timestamp: string, body: string): string {
+  const mac = crypto
+    .createHmac('sha256', plainSecret)
+    .update(`${timestamp}.${body}`)
+    .digest('hex');
+  return `sha256=${mac}`;
 }

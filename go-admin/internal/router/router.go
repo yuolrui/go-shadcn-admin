@@ -24,7 +24,8 @@ func New(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	cfgSvc := service.NewConfigService(db)
 	authSvc := service.NewAuthService(db)
 	limiter := service.NewLoginLimiter()
-	h := handler.New(db, cfgSvc, authSvc, limiter)
+	webhookSvc := service.NewWebhookService(db, cfg.JWTSecret)
+	h := handler.New(db, cfgSvc, authSvc, limiter, webhookSvc)
 
 	r.GET("/healthz", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{
@@ -167,6 +168,19 @@ func New(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	authed.PATCH("/api-keys/:id/status", middleware.RequirePermission("system:api_key:update"), h.ToggleAPIKeyStatus)
 	authed.POST("/api-keys/:id/rotate", middleware.RequirePermission("system:api_key:update"), h.RotateAPIKey)
 	authed.DELETE("/api-keys/:id", middleware.RequirePermission("system:api_key:delete"), h.DeleteAPIKey)
+
+	// Webhook subscriptions & delivery logs (static routes registered before wildcard :id)
+	authed.GET("/webhooks/stats", middleware.RequirePermission("system:webhook:list"), h.WebhookStats)
+	authed.GET("/webhooks/deliveries", middleware.RequirePermission("system:webhook:list"), h.ListWebhookDeliveries)
+	authed.POST("/webhooks/deliveries/:id/retry", middleware.RequirePermission("system:webhook:update"), h.RetryWebhookDelivery)
+	authed.DELETE("/webhooks/deliveries/clear", middleware.RequirePermission("system:webhook:delete"), h.ClearWebhookDeliveries)
+	authed.GET("/webhooks", middleware.RequirePermission("system:webhook:list"), h.ListWebhooks)
+	authed.POST("/webhooks", middleware.RequirePermission("system:webhook:create"), h.CreateWebhook)
+	authed.PUT("/webhooks/:id", middleware.RequirePermission("system:webhook:update"), h.UpdateWebhook)
+	authed.PATCH("/webhooks/:id/status", middleware.RequirePermission("system:webhook:update"), h.ToggleWebhookStatus)
+	authed.POST("/webhooks/:id/rotate-secret", middleware.RequirePermission("system:webhook:update"), h.RotateWebhookSecret)
+	authed.POST("/webhooks/:id/test", middleware.RequirePermission("system:webhook:update"), h.TestWebhook)
+	authed.DELETE("/webhooks/:id", middleware.RequirePermission("system:webhook:delete"), h.DeleteWebhook)
 
 	r.NoRoute(func(c *gin.Context) {
 		response.Fail(c, http.StatusNotFound, "接口不存在")

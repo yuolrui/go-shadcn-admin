@@ -263,6 +263,12 @@ func (h *Handlers) CreateAPIKey(c *gin.Context) {
 		response.Fail(c, http.StatusInternalServerError, "创建 API 密钥失败")
 		return
 	}
+	h.WebhookSvc.DispatchEvent("api_key.created", gin.H{
+		"id":         rec.ID,
+		"name":       rec.Name,
+		"keyPrefix":  rec.KeyPrefix,
+		"scopeCount": len(scopes),
+	}, ownerUsername)
 	response.OKMsg(c, "API 密钥已创建，请立即保存（关闭后将无法再次查看明文）", gin.H{
 		"apiKey":   serializeAPIKeyDTO(rec),
 		"plainKey": plainKey,
@@ -353,6 +359,15 @@ func (h *Handlers) RotateAPIKey(c *gin.Context) {
 		response.Fail(c, http.StatusInternalServerError, "轮换密钥失败")
 		return
 	}
+	actor := "system"
+	if auth := middleware.GetAuth(c); auth != nil {
+		actor = auth.User.Username
+	}
+	h.WebhookSvc.DispatchEvent("api_key.rotated", gin.H{
+		"id":        rec.ID,
+		"name":      rec.Name,
+		"keyPrefix": rec.KeyPrefix,
+	}, actor)
 	response.OKMsg(c, "密钥已轮换，旧密钥立即失效，请立即保存新明文密钥", gin.H{
 		"apiKey":   serializeAPIKeyDTO(rec),
 		"plainKey": plainKey,

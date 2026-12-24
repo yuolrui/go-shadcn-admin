@@ -400,3 +400,62 @@ export interface ApiKeySecretResultDTO {
   apiKey: ApiKeyDTO;
   plainKey: string;
 }
+
+export type WebhookDeliveryStatus = 'success' | 'failed';
+export type WebhookTriggerType = 'event' | 'test' | 'retry';
+
+export interface WebhookEventDTO {
+  key: string;
+  label: string;
+  description: string;
+}
+
+export interface WebhookDTO {
+  id: number;
+  name: string;
+  url: string;
+  secretMasked: string;
+  hasSecret: boolean;
+  events: string[];
+  status: number;
+  remark: string;
+  deliveryCount: number;
+  failCount: number;
+  lastDeliveryAt: string | null;
+  lastDeliveryStatus: WebhookDeliveryStatus | null;
+  lastStatusCode: number | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WebhookDeliveryDTO {
+  id: number;
+  webhookId: number;
+  webhookName: string;
+  url: string;
+  event: string;
+  deliveryId: string;
+  triggerType: WebhookTriggerType;
+  status: WebhookDeliveryStatus;
+  statusCode: number | null;
+  durationMs: number;
+  requestPayload: string;
+  responseSnippet: string;
+  errorMessage: string;
+  triggeredBy: string;
+  deliveredAt: string;
+}
+
+export interface WebhookStatsDTO {
+  totalWebhooks: number;
+  activeWebhooks: number;
+  todayDeliveries: number;
+  todayFailed: number;
+  availableEvents: WebhookEventDTO[];
+}
+
+export interface WebhookSecretResultDTO {
+  webhook: WebhookDTO;
+  plainSecret: string;
+}

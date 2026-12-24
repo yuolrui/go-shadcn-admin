@@ -207,6 +207,12 @@ func (h *Handlers) CreateIPRule(c *gin.Context) {
 		response.Fail(c, http.StatusInternalServerError, "创建 IP 访问规则失败")
 		return
 	}
+	h.WebhookSvc.DispatchEvent("ip_rule.created", gin.H{
+		"id":       draft.ID,
+		"ipCidr":   draft.IpCidr,
+		"ruleType": draft.RuleType,
+		"status":   draft.Status,
+	}, createdBy)
 	response.OKMsg(c, "IP 访问规则已创建", draft)
 }
 

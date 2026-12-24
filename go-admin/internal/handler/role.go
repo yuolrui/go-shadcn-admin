@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"go-admin/internal/middleware"
 	"go-admin/internal/model"
 	"go-admin/internal/service"
 	"go-admin/pkg/response"
@@ -269,6 +270,16 @@ func (h *Handlers) UpdateRoleMenus(c *gin.Context) {
 	if validIDs == nil {
 		validIDs = []int64{}
 	}
+	actor := "system"
+	if auth := middleware.GetAuth(c); auth != nil {
+		actor = auth.User.Username
+	}
+	h.WebhookSvc.DispatchEvent("role.updated", gin.H{
+		"roleId":     role.ID,
+		"roleCode":   role.RoleCode,
+		"changeType": "menus",
+		"menuCount":  len(validIDs),
+	}, actor)
 	response.OK(c, gin.H{"roleId": id, "menuIds": validIDs})
 }
 
@@ -361,6 +372,16 @@ func (h *Handlers) UpdateRoleDataScope(c *gin.Context) {
 	if validDeptIDs == nil {
 		validDeptIDs = []int64{}
 	}
+	actor := "system"
+	if auth := middleware.GetAuth(c); auth != nil {
+		actor = auth.User.Username
+	}
+	h.WebhookSvc.DispatchEvent("role.updated", gin.H{
+		"roleId":     role.ID,
+		"roleCode":   role.RoleCode,
+		"changeType": "data_scope",
+		"dataScope":  req.DataScope,
+	}, actor)
 	response.OK(c, gin.H{
 		"roleId":           role.ID,
 		"dataScope":        req.DataScope,

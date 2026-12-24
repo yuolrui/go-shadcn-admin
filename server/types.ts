@@ -274,6 +274,46 @@ export interface ApiKeyRecord {
   updatedAt: string;
 }
 
+export type WebhookDeliveryStatus = 'success' | 'failed';
+export type WebhookTriggerType = 'event' | 'test' | 'retry';
+
+export interface WebhookRecord {
+  id: number;
+  name: string;
+  url: string;
+  secretMasked: string;
+  secretEnc: string;
+  events: string[];
+  status: number; // 1 enabled, 0 disabled
+  remark: string;
+  deliveryCount: number;
+  failCount: number;
+  lastDeliveryAt: string | null;
+  lastDeliveryStatus: WebhookDeliveryStatus | null;
+  lastStatusCode: number | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WebhookDeliveryRecord {
+  id: number;
+  webhookId: number;
+  webhookName: string;
+  url: string;
+  event: string;
+  deliveryId: string;
+  triggerType: WebhookTriggerType;
+  status: WebhookDeliveryStatus;
+  statusCode: number | null;
+  durationMs: number;
+  requestPayload: string;
+  responseSnippet: string;
+  errorMessage: string;
+  triggeredBy: string;
+  deliveredAt: string;
+}
+
 export interface DatabaseState {
   seq: {
     users: number;
@@ -290,6 +330,8 @@ export interface DatabaseState {
     jobs: number;
     jobLogs: number;
     apiKeys: number;
+    webhooks: number;
+    webhookDeliveries: number;
   };
   users: UserRecord[];
   roles: RoleRecord[];
@@ -309,4 +351,6 @@ export interface DatabaseState {
   jobs: JobRecord[];
   jobLogs: JobLogRecord[];
   apiKeys: ApiKeyRecord[];
+  webhooks: WebhookRecord[];
+  webhookDeliveries: WebhookDeliveryRecord[];
 }

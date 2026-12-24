@@ -16,6 +16,7 @@ import {
   Timer,
   UserCircle,
   Users,
+  Webhook,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -35,6 +36,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   Bell,
   MonitorCheck,
   Timer,
+  Webhook,
   UserCircle,
 };
 

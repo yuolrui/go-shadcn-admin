@@ -21,6 +21,8 @@ import type {
   SessionRecord,
   UserRecord,
   UserRoleRecord,
+  WebhookDeliveryRecord,
+  WebhookRecord,
 } from './types.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
@@ -980,6 +982,172 @@ function createDefaultApiKeys(baseTime: string): ApiKeyRecord[] {
   ];
 }
 
+function createPhase2WebhookMenus(baseTime: string): MenuRecord[] {
+  return [
+    {
+      id: 144,
+      parentId: 2,
+      name: 'Webhook 订阅',
+      type: 'menu',
+      path: '/system/webhooks',
+      component: 'pages/webhook',
+      icon: 'Webhook',
+      permissionKey: 'system:webhook:list',
+      sort: 13,
+      hidden: false,
+      keepAlive: true,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 145,
+      parentId: 144,
+      name: '新增 Webhook',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:webhook:create',
+      sort: 1,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 146,
+      parentId: 144,
+      name: '编辑与测试',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:webhook:update',
+      sort: 2,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 147,
+      parentId: 144,
+      name: '删除 Webhook',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:webhook:delete',
+      sort: 3,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+  ];
+}
+
+function createDefaultWebhooks(baseTime: string): WebhookRecord[] {
+  return [
+    {
+      id: 1,
+      name: '安全告警机器人回调',
+      url: 'https://hooks.example.com/security-events',
+      secretMasked: 'whsec_****...8a1f',
+      secretEnc: '',
+      events: ['ip_rule.created', 'api_key.created', 'api_key.rotated'],
+      status: 0,
+      remark: '示例订阅（默认停用且未置入密钥，请在轮换密钥并替换真实 HTTPS 回调地址后启用）',
+      deliveryCount: 2,
+      failCount: 0,
+      lastDeliveryAt: daysAgoIso(0, 8, 10),
+      lastDeliveryStatus: 'success',
+      lastStatusCode: 200,
+      createdBy: 'admin',
+      createdAt: baseTime,
+      updatedAt: daysAgoIso(0, 8, 10),
+    },
+    {
+      id: 2,
+      name: '协同平台公告推送',
+      url: 'https://hooks.example.com/notices',
+      secretMasked: 'whsec_****...3d9c',
+      secretEnc: '',
+      events: ['notice.published', 'role.updated'],
+      status: 0,
+      remark: '示例订阅（默认停用，可配置飞书/钉钉/自研网关回调地址）',
+      deliveryCount: 1,
+      failCount: 1,
+      lastDeliveryAt: daysAgoIso(1, 14, 25),
+      lastDeliveryStatus: 'failed',
+      lastStatusCode: 502,
+      createdBy: 'admin',
+      createdAt: daysAgoIso(15, 9, 0),
+      updatedAt: daysAgoIso(1, 14, 25),
+    },
+  ];
+}
+
+function createDefaultWebhookDeliveries(): WebhookDeliveryRecord[] {
+  return [
+    {
+      id: 1,
+      webhookId: 1,
+      webhookName: '安全告警机器人回调',
+      url: 'https://hooks.example.com/security-events',
+      event: 'api_key.created',
+      deliveryId: 'demo-deliv-0001',
+      triggerType: 'event',
+      status: 'success',
+      statusCode: 200,
+      durationMs: 118,
+      requestPayload: '{"event":"api_key.created","data":{"name":"SIEM 审计日志采集"}}',
+      responseSnippet: '{"ok":true}',
+      errorMessage: '',
+      triggeredBy: 'admin',
+      deliveredAt: daysAgoIso(0, 8, 10),
+    },
+    {
+      id: 2,
+      webhookId: 1,
+      webhookName: '安全告警机器人回调',
+      url: 'https://hooks.example.com/security-events',
+      event: 'webhook.ping',
+      deliveryId: 'demo-deliv-0002',
+      triggerType: 'test',
+      status: 'success',
+      statusCode: 200,
+      durationMs: 92,
+      requestPayload: '{"event":"webhook.ping","data":{"message":"ping"}}',
+      responseSnippet: '{"ok":true}',
+      errorMessage: '',
+      triggeredBy: 'admin',
+      deliveredAt: daysAgoIso(0, 7, 50),
+    },
+    {
+      id: 3,
+      webhookId: 2,
+      webhookName: '协同平台公告推送',
+      url: 'https://hooks.example.com/notices',
+      event: 'notice.published',
+      deliveryId: 'demo-deliv-0003',
+      triggerType: 'event',
+      status: 'failed',
+      statusCode: 502,
+      durationMs: 304,
+      requestPayload: '{"event":"notice.published","data":{"title":"本周五 23:00 例行数据库维护窗口通知"}}',
+      responseSnippet: 'Bad Gateway',
+      errorMessage: '目标返回非 2xx 状态码（HTTP 502）',
+      triggeredBy: 'admin',
+      deliveredAt: daysAgoIso(1, 14, 25),
+    },
+  ];
+}
+
 function createDefaultIpRules(baseTime: string): IpRuleRecord[] {
   return [
     {
@@ -1720,16 +1888,17 @@ function createInitialSeed(): DatabaseState {
     ...createPhase2IpRuleMenus(baseTime),
     ...createPhase2JobMenus(baseTime),
     ...createPhase2ApiKeyMenus(baseTime),
+    ...createPhase2WebhookMenus(baseTime),
   ];
 
   // Role -> Menu bindings
   const roleMenus: RoleMenuRecord[] = [
     // super_admin gets all menus
     ...menus.map((m) => ({ roleId: 1, menuId: m.id })),
-    // ops_admin: operational permissions incl. api-keys (list/create/update)
-    ...[1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94, 100, 101, 110, 120, 121, 122, 130, 131, 132, 134, 140, 141, 142].map((menuId) => ({ roleId: 2, menuId })),
-    // auditor: read-only incl. api-keys (list)
-    ...[1, 2, 40, 50, 51, 60, 90, 100, 110, 111, 120, 130, 140].map((menuId) => ({ roleId: 3, menuId })),
+    // ops_admin: operational permissions incl. api-keys & webhooks (list/create/update)
+    ...[1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94, 100, 101, 110, 120, 121, 122, 130, 131, 132, 134, 140, 141, 142, 144, 145, 146].map((menuId) => ({ roleId: 2, menuId })),
+    // auditor: read-only incl. api-keys & webhooks (list)
+    ...[1, 2, 40, 50, 51, 60, 90, 100, 110, 111, 120, 130, 140, 144].map((menuId) => ({ roleId: 3, menuId })),
     // user_viewer: dashboard, users (read ONLY), profile — tests RBAC 403 enforcement!
     ...[1, 2, 10, 60].map((menuId) => ({ roleId: 4, menuId })),
   ];
@@ -1872,12 +2041,14 @@ function createInitialSeed(): DatabaseState {
   const jobs = createDefaultJobs(baseTime);
   const jobLogs = createDefaultJobLogs();
   const apiKeys = createDefaultApiKeys(baseTime);
+  const webhooks = createDefaultWebhooks(baseTime);
+  const webhookDeliveries = createDefaultWebhookDeliveries();
 
   return {
     seq: {
       users: users.length,
       roles: roles.length,
-      menus: 143,
+      menus: 147,
       depts: depts.length,
       dictTypes: dictTypes.length,
       dictItems: dictItems.length,
@@ -1889,6 +2060,8 @@ function createInitialSeed(): DatabaseState {
       jobs: jobs.length,
       jobLogs: jobLogs.length,
       apiKeys: apiKeys.length,
+      webhooks: webhooks.length,
+      webhookDeliveries: webhookDeliveries.length,
     },
     users,
     roles,
@@ -1908,6 +2081,8 @@ function createInitialSeed(): DatabaseState {
     jobs,
     jobLogs,
     apiKeys,
+    webhooks,
+    webhookDeliveries,
   };
 }
 
@@ -2237,6 +2412,48 @@ function ensurePhase2Migrations(state: DatabaseState): boolean {
       state.roleMenus.push({ roleId: 3, menuId: 140 });
     }
     state.seq.menus = Math.max(state.seq.menus, 143);
+    dirty = true;
+  }
+
+  // Ensure Webhooks, deliveries & menus exist for existing stores
+  if (!Array.isArray(state.webhooks)) {
+    state.webhooks = createDefaultWebhooks(now);
+    state.seq.webhooks = state.webhooks.length;
+    dirty = true;
+  }
+  if (typeof state.seq.webhooks !== 'number') {
+    state.seq.webhooks = state.webhooks.reduce((max, w) => Math.max(max, w.id), 0);
+    dirty = true;
+  }
+  if (!Array.isArray(state.webhookDeliveries)) {
+    state.webhookDeliveries = createDefaultWebhookDeliveries();
+    state.seq.webhookDeliveries = state.webhookDeliveries.length;
+    dirty = true;
+  }
+  if (typeof state.seq.webhookDeliveries !== 'number') {
+    state.seq.webhookDeliveries = state.webhookDeliveries.reduce((max, d) => Math.max(max, d.id), 0);
+    dirty = true;
+  }
+  const hasWebhookMenu = state.menus.some((m) => m.path === '/system/webhooks');
+  if (!hasWebhookMenu) {
+    const webhookMenus = createPhase2WebhookMenus(now);
+    for (const wm of webhookMenus) {
+      if (!state.menus.some((m) => m.id === wm.id)) {
+        state.menus.push(wm);
+      }
+      if (!state.roleMenus.some((rm) => rm.roleId === 1 && rm.menuId === wm.id)) {
+        state.roleMenus.push({ roleId: 1, menuId: wm.id });
+      }
+    }
+    for (const mid of [144, 145, 146]) {
+      if (!state.roleMenus.some((rm) => rm.roleId === 2 && rm.menuId === mid)) {
+        state.roleMenus.push({ roleId: 2, menuId: mid });
+      }
+    }
+    if (!state.roleMenus.some((rm) => rm.roleId === 3 && rm.menuId === 144)) {
+      state.roleMenus.push({ roleId: 3, menuId: 144 });
+    }
+    state.seq.menus = Math.max(state.seq.menus, 147);
     dirty = true;
   }
 

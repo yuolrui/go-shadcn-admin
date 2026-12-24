@@ -236,6 +236,13 @@ func (h *Handlers) CreateUser(c *gin.Context) {
 		return
 	}
 
+	h.WebhookSvc.DispatchEvent("user.created", gin.H{
+		"id":       user.ID,
+		"username": user.Username,
+		"nickname": user.Nickname,
+		"status":   user.Status,
+		"deptId":   user.DeptID,
+	}, auth.User.Username)
 	response.OK(c, h.serializeUser(user))
 }
 
@@ -375,6 +382,11 @@ func (h *Handlers) ToggleUserStatus(c *gin.Context) {
 	if user.Status == 1 {
 		msg = "已启用账号"
 	}
+	h.WebhookSvc.DispatchEvent("user.status_changed", gin.H{
+		"id":       user.ID,
+		"username": user.Username,
+		"status":   user.Status,
+	}, auth.User.Username)
 	c.JSON(http.StatusOK, response.Envelope{Code: 200, Msg: msg, Data: h.serializeUser(user)})
 }
 

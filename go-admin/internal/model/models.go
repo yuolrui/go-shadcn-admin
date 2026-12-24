@@ -308,4 +308,43 @@ type ApiKey struct {
 
 func (ApiKey) TableName() string { return "api_keys" }
 
+type Webhook struct {
+	ID                 int64      `gorm:"primaryKey;autoIncrement" json:"id"`
+	Name               string     `gorm:"column:name;size:60;not null" json:"name"`
+	URL                string     `gorm:"column:url;size:512;not null" json:"url"`
+	SecretMasked       string     `gorm:"column:secret_masked;size:48;not null" json:"secretMasked"`
+	SecretEnc          string     `gorm:"column:secret_enc;type:text;not null;default:''" json:"-"`
+	EventsJSON         string     `gorm:"column:events_json;type:text;not null;default:'[]'" json:"-"`
+	Status             int16      `gorm:"column:status;not null;default:1;index" json:"status"`
+	Remark             string     `gorm:"column:remark;size:200;not null;default:''" json:"remark"`
+	DeliveryCount      int64      `gorm:"column:delivery_count;not null;default:0" json:"deliveryCount"`
+	FailCount          int64      `gorm:"column:fail_count;not null;default:0" json:"failCount"`
+	LastDeliveryAt     *time.Time `gorm:"column:last_delivery_at" json:"lastDeliveryAt"`
+	LastDeliveryStatus *string    `gorm:"column:last_delivery_status;size:16" json:"lastDeliveryStatus"`
+	LastStatusCode     *int       `gorm:"column:last_status_code" json:"lastStatusCode"`
+	CreatedBy          string     `gorm:"column:created_by;size:50;not null;default:''" json:"createdBy"`
+	CreatedAt          time.Time  `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
+	UpdatedAt          time.Time  `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
+}
 
+func (Webhook) TableName() string { return "webhooks" }
+
+type WebhookDelivery struct {
+	ID              int64     `gorm:"primaryKey;autoIncrement" json:"id"`
+	WebhookID       int64     `gorm:"column:webhook_id;not null;index" json:"webhookId"`
+	WebhookName     string    `gorm:"column:webhook_name;size:60;not null" json:"webhookName"`
+	URL             string    `gorm:"column:url;size:512;not null" json:"url"`
+	Event           string    `gorm:"column:event;size:64;not null;index" json:"event"`
+	DeliveryID      string    `gorm:"column:delivery_id;size:64;not null" json:"deliveryId"`
+	TriggerType     string    `gorm:"column:trigger_type;size:16;not null;default:'event'" json:"triggerType"`
+	Status          string    `gorm:"column:status;size:16;not null;default:'success';index" json:"status"`
+	StatusCode      *int      `gorm:"column:status_code" json:"statusCode"`
+	DurationMs      int       `gorm:"column:duration_ms;not null;default:0" json:"durationMs"`
+	RequestPayload  string    `gorm:"column:request_payload;type:text;not null;default:'{}'" json:"requestPayload"`
+	ResponseSnippet string    `gorm:"column:response_snippet;size:512;not null;default:''" json:"responseSnippet"`
+	ErrorMessage    string    `gorm:"column:error_message;size:512;not null;default:''" json:"errorMessage"`
+	TriggeredBy     string    `gorm:"column:triggered_by;size:50;not null;default:''" json:"triggeredBy"`
+	DeliveredAt     time.Time `gorm:"column:delivered_at;autoCreateTime;index" json:"deliveredAt"`
+}
+
+func (WebhookDelivery) TableName() string { return "webhook_deliveries" }

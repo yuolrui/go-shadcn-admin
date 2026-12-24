@@ -19,6 +19,7 @@ import { ProfilePage } from '@/src/pages/profile';
 import { RolePage } from '@/src/pages/role';
 import { SessionPage } from '@/src/pages/session';
 import { UserPage } from '@/src/pages/user';
+import { WebhookPage } from '@/src/pages/webhook';
 import { RequireAuth, RequirePermission } from './guard';
 
 export function AppRoutes() {
@@ -141,6 +142,14 @@ export function AppRoutes() {
           element={
             <RequirePermission permission="system:api_key:list">
               <ApiKeyPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/system/webhooks"
+          element={
+            <RequirePermission permission="system:webhook:list">
+              <WebhookPage />
             </RequirePermission>
           }
         />

@@ -1,7 +1,9 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
+  encryptWebhookSecret,
   generateApiKey,
+  generateWebhookSecret,
   hashApiKey,
   hashPassword,
   maskSensitive,
@@ -28,6 +30,13 @@ import {
 } from './jobs.ts';
 import { getConfigNumber, getConfigValue, getDb, persistDb } from './store.ts';
 import { buildDeptTree, buildMenuTree, collectDeptDescendantIds, collectDescendantIds } from './tree.ts';
+import {
+  WEBHOOK_EVENTS,
+  WEBHOOK_EVENT_SET,
+  deliverWebhook,
+  dispatchWebhookEvent,
+  resolveAndValidateWebhookTarget,
+} from './webhooks.ts';
 import type {
   ApiKeyRecord,
   ConfigRecord,
@@ -41,6 +50,7 @@ import type {
   RoleRecord,
   SessionRecord,
   UserRecord,
+  WebhookRecord,
 } from './types.ts';
 
 const DATA_SCOPE_LABELS: Record<DataScope, string> = {
@@ -359,6 +369,14 @@ function inferActionName(method: string, pathStr: string): string {
   if (pathStr.includes('/api-keys') && pathStr.endsWith('/status')) return '启停 API 密钥';
   if (pathStr.startsWith('/api/v1/api-keys')) {
     return method === 'POST' ? '创建 API 密钥' : method === 'PUT' ? '编辑 API 密钥' : '删除 API 密钥';
+  }
+  if (pathStr.includes('/webhooks/deliveries/clear')) return '清空 Webhook 投递日志';
+  if (pathStr.includes('/webhooks/deliveries/') && pathStr.endsWith('/retry')) return '重试 Webhook 投递';
+  if (pathStr.includes('/webhooks') && pathStr.endsWith('/rotate-secret')) return '轮换 Webhook 密钥';
+  if (pathStr.includes('/webhooks') && pathStr.endsWith('/test')) return '测试发送 Webhook';
+  if (pathStr.includes('/webhooks') && pathStr.endsWith('/status')) return '启停 Webhook 订阅';
+  if (pathStr.startsWith('/api/v1/webhooks')) {
+    return method === 'POST' ? '新增 Webhook' : method === 'PUT' ? '编辑 Webhook' : '删除 Webhook';
   }
   if (pathStr.startsWith('/api/v1/dicts')) {
     return method === 'POST' ? '新增字典类型' : method === 'PUT' ? '编辑字典类型' : '删除字典类型';
@@ -1240,6 +1258,11 @@ export function createApiRouter() {
       db.userRoles.push({ userId: newUser.id, roleId: rid });
     }
     persistDb(db);
+    dispatchWebhookEvent(
+      'user.created',
+      { id: newUser.id, username: newUser.username, nickname: newUser.nickname, status: newUser.status, deptId: newUser.deptId },
+      req.auth!.user.username,
+    );
     sendResponse(res, 200, '用户创建成功', serializeUser(newUser));
   });
 
@@ -1355,6 +1378,11 @@ export function createApiRouter() {
       revokeUserSessions(user.id, req.auth!.user.username);
     }
     persistDb(db);
+    dispatchWebhookEvent(
+      'user.status_changed',
+      { id: user.id, username: user.username, status: user.status },
+      req.auth!.user.username,
+    );
     sendResponse(res, 200, user.status === 1 ? '已启用账号' : '已禁用账号', serializeUser(user));
   });
 
@@ -1601,6 +1629,11 @@ export function createApiRouter() {
     }
     role.updatedAt = new Date().toISOString();
     persistDb(db);
+    dispatchWebhookEvent(
+      'role.updated',
+      { roleId: role.id, roleCode: role.roleCode, changeType: 'menus', menuCount: validIds.length },
+      req.auth!.user.username,
+    );
     sendResponse(res, 200, '角色菜单权限已保存', { roleId: id, menuIds: validIds });
   });
 
@@ -1657,6 +1690,11 @@ export function createApiRouter() {
     role.dataScopeDeptIds = validDeptIds;
     role.updatedAt = new Date().toISOString();
     persistDb(db);
+    dispatchWebhookEvent(
+      'role.updated',
+      { roleId: role.id, roleCode: role.roleCode, changeType: 'data_scope', dataScope: role.dataScope },
+      req.auth!.user.username,
+    );
     sendResponse(res, 200, '角色数据权限已保存', {
       roleId: role.id,
       dataScope: role.dataScope,
@@ -2469,6 +2507,11 @@ export function createApiRouter() {
     }
     notice.updatedAt = now;
     persistDb(db);
+    dispatchWebhookEvent(
+      'notice.published',
+      { id: notice.id, title: notice.title, status: notice.status, level: notice.level, targetType: notice.targetType },
+      req.auth!.user.username,
+    );
     sendResponse(
       res,
       200,
@@ -2950,6 +2993,11 @@ export function createApiRouter() {
     const created: IpRuleRecord = { ...draftRule, id: db.seq.ipRules };
     db.ipRules.push(created);
     persistDb(db);
+    dispatchWebhookEvent(
+      'ip_rule.created',
+      { id: created.id, ipCidr: created.ipCidr, ruleType: created.ruleType, status: created.status },
+      req.auth!.user.username,
+    );
     sendResponse(res, 200, 'IP 访问规则已创建', created);
   });
 
@@ -3458,6 +3506,11 @@ export function createApiRouter() {
     };
     db.apiKeys.push(record);
     persistDb(db);
+    dispatchWebhookEvent(
+      'api_key.created',
+      { id: record.id, name: record.name, keyPrefix: record.keyPrefix, scopeCount: record.scopes.length },
+      caller.user.username,
+    );
     sendResponse(res, 200, 'API 密钥已创建，请立即保存（关闭后将无法再次查看明文）', {
       apiKey: serializeApiKey(record),
       plainKey: generated.plainKey,
@@ -3553,6 +3606,11 @@ export function createApiRouter() {
     record.status = 1;
     record.updatedAt = new Date().toISOString();
     persistDb(db);
+    dispatchWebhookEvent(
+      'api_key.rotated',
+      { id: record.id, name: record.name, keyPrefix: record.keyPrefix },
+      req.auth!.user.username,
+    );
     sendResponse(res, 200, '密钥已轮换，旧密钥立即失效，请立即保存新明文密钥', {
       apiKey: serializeApiKey(record),
       plainKey: generated.plainKey,
@@ -3570,6 +3628,327 @@ export function createApiRouter() {
     db.apiKeys.splice(idx, 1);
     persistDb(db);
     sendResponse(res, 200, 'API 密钥已永久删除', null);
+  });
+
+  // ==================== WEBHOOK SUBSCRIPTIONS & DELIVERIES ====================
+
+  const serializeWebhook = (w: WebhookRecord) => ({
+    id: w.id,
+    name: w.name,
+    url: w.url,
+    secretMasked: w.secretMasked,
+    hasSecret: Boolean(w.secretEnc),
+    events: w.events,
+    status: w.status,
+    remark: w.remark,
+    deliveryCount: w.deliveryCount,
+    failCount: w.failCount,
+    lastDeliveryAt: w.lastDeliveryAt,
+    lastDeliveryStatus: w.lastDeliveryStatus,
+    lastStatusCode: w.lastStatusCode,
+    createdBy: w.createdBy,
+    createdAt: w.createdAt,
+    updatedAt: w.updatedAt,
+  });
+
+  const webhookSchema = z.object({
+    name: z.string().trim().min(2, '订阅名称长度需在 2-60 字之间').max(60, '订阅名称长度需在 2-60 字之间'),
+    url: z.string().trim().min(8, '请输入合法的回调 URL').max(512, 'URL 长度不能超过 512 字符'),
+    events: z.array(z.string().trim().min(1)).min(1, '请至少订阅 1 个事件').max(20, '订阅事件不能超过 20 个'),
+    remark: z.string().trim().max(200, '备注长度不能超过 200 字').optional().default(''),
+  });
+
+  router.get('/webhooks/stats', requirePermission('system:webhook:list'), (_req, res) => {
+    const db = getDb();
+    const todayPrefix = new Date().toISOString().slice(0, 10);
+    let activeWebhooks = 0;
+    for (const w of db.webhooks) {
+      if (w.status === 1) activeWebhooks += 1;
+    }
+    let todayDeliveries = 0;
+    let todayFailed = 0;
+    for (const d of db.webhookDeliveries) {
+      if (d.deliveredAt.startsWith(todayPrefix)) {
+        todayDeliveries += 1;
+        if (d.status === 'failed') todayFailed += 1;
+      }
+    }
+    sendResponse(res, 200, 'success', {
+      totalWebhooks: db.webhooks.length,
+      activeWebhooks,
+      todayDeliveries,
+      todayFailed,
+      availableEvents: WEBHOOK_EVENTS,
+    });
+  });
+
+  router.get('/webhooks/deliveries', requirePermission('system:webhook:list'), (req, res) => {
+    const db = getDb();
+    const { page, pageSize } = parsePagination(req.query);
+    const webhookId = req.query.webhookId ? Number(req.query.webhookId) : 0;
+    const event = String(req.query.event ?? '').trim();
+    const status = String(req.query.status ?? '').trim();
+    const keyword = String(req.query.keyword ?? '').trim().toLowerCase();
+
+    const filtered = db.webhookDeliveries.filter((d) => {
+      if (webhookId > 0 && d.webhookId !== webhookId) return false;
+      if (event && d.event !== event) return false;
+      if ((status === 'success' || status === 'failed') && d.status !== status) return false;
+      if (
+        keyword &&
+        !d.webhookName.toLowerCase().includes(keyword) &&
+        !d.event.toLowerCase().includes(keyword) &&
+        !d.url.toLowerCase().includes(keyword) &&
+        !d.errorMessage.toLowerCase().includes(keyword)
+      ) {
+        return false;
+      }
+      return true;
+    });
+    const total = filtered.length;
+    const items = filtered.slice((page - 1) * pageSize, page * pageSize);
+    sendResponse(res, 200, 'success', items, total);
+  });
+
+  router.post('/webhooks/deliveries/:id/retry', requirePermission('system:webhook:update'), async (req, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const prev = db.webhookDeliveries.find((d) => d.id === id);
+    if (!prev) {
+      sendResponse(res, 404, '投递记录不存在', null);
+      return;
+    }
+    const webhook = db.webhooks.find((w) => w.id === prev.webhookId);
+    if (!webhook) {
+      sendResponse(res, 404, '关联的 Webhook 订阅已不存在', null);
+      return;
+    }
+    let payloadData: unknown = { retriedFromDeliveryId: prev.id };
+    try {
+      const parsedPayload = JSON.parse(prev.requestPayload) as { data?: unknown };
+      if (parsedPayload && typeof parsedPayload === 'object' && 'data' in parsedPayload) {
+        payloadData = parsedPayload.data;
+      }
+    } catch {
+      // Keep fallback retry payload
+    }
+    const delivery = await deliverWebhook(
+      webhook,
+      prev.event,
+      payloadData,
+      'retry',
+      req.auth!.user.username,
+    );
+    sendResponse(
+      res,
+      200,
+      delivery.status === 'success' ? '重试投递成功' : `重试投递失败：${delivery.errorMessage || '目标异常'}`,
+      delivery,
+    );
+  });
+
+  router.delete('/webhooks/deliveries/clear', requirePermission('system:webhook:delete'), (req, res) => {
+    const db = getDb();
+    const webhookId = req.query.webhookId ? Number(req.query.webhookId) : 0;
+    const before = db.webhookDeliveries.length;
+    if (webhookId > 0) {
+      db.webhookDeliveries = db.webhookDeliveries.filter((d) => d.webhookId !== webhookId);
+    } else {
+      db.webhookDeliveries = [];
+    }
+    persistDb(db);
+    sendResponse(res, 200, `已清空 ${before - db.webhookDeliveries.length} 条投递记录`, {
+      removed: before - db.webhookDeliveries.length,
+    });
+  });
+
+  router.get('/webhooks', requirePermission('system:webhook:list'), (req, res) => {
+    const db = getDb();
+    const { page, pageSize } = parsePagination(req.query);
+    const keyword = String(req.query.keyword ?? '').trim().toLowerCase();
+    const status = String(req.query.status ?? '').trim();
+
+    const filtered = db.webhooks
+      .filter((w) => {
+        if ((status === '0' || status === '1') && String(w.status) !== status) return false;
+        if (
+          keyword &&
+          !w.name.toLowerCase().includes(keyword) &&
+          !w.url.toLowerCase().includes(keyword) &&
+          !w.remark.toLowerCase().includes(keyword) &&
+          !w.events.some((ev) => ev.toLowerCase().includes(keyword))
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.id - a.id);
+
+    const total = filtered.length;
+    const items = filtered.slice((page - 1) * pageSize, page * pageSize).map(serializeWebhook);
+    sendResponse(res, 200, 'success', items, total);
+  });
+
+  router.post('/webhooks', requirePermission('system:webhook:create'), async (req, res) => {
+    const parsed = webhookSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const events = Array.from(new Set(parsed.data.events));
+    for (const ev of events) {
+      if (!WEBHOOK_EVENT_SET.has(ev)) {
+        sendResponse(res, 400, `未知的订阅事件：${ev}`, null);
+        return;
+      }
+    }
+    const targetCheck = await resolveAndValidateWebhookTarget(parsed.data.url);
+    if (!targetCheck.ok) {
+      sendResponse(res, 400, targetCheck.error, null);
+      return;
+    }
+    const { plainSecret, secretMasked } = generateWebhookSecret();
+    const secretEnc = encryptWebhookSecret(plainSecret);
+    const now = new Date().toISOString();
+    const db = getDb();
+    db.seq.webhooks += 1;
+    const record: WebhookRecord = {
+      id: db.seq.webhooks,
+      name: parsed.data.name,
+      url: parsed.data.url,
+      secretMasked,
+      secretEnc,
+      events,
+      status: 1,
+      remark: parsed.data.remark,
+      deliveryCount: 0,
+      failCount: 0,
+      lastDeliveryAt: null,
+      lastDeliveryStatus: null,
+      lastStatusCode: null,
+      createdBy: req.auth!.user.username,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.webhooks.push(record);
+    persistDb(db);
+    sendResponse(res, 200, 'Webhook 已创建，请立即保存签名密钥（关闭后将无法再次查看明文）', {
+      webhook: serializeWebhook(record),
+      plainSecret,
+    });
+  });
+
+  router.put('/webhooks/:id', requirePermission('system:webhook:update'), async (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = webhookSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const events = Array.from(new Set(parsed.data.events));
+    for (const ev of events) {
+      if (!WEBHOOK_EVENT_SET.has(ev)) {
+        sendResponse(res, 400, `未知的订阅事件：${ev}`, null);
+        return;
+      }
+    }
+    const targetCheck = await resolveAndValidateWebhookTarget(parsed.data.url);
+    if (!targetCheck.ok) {
+      sendResponse(res, 400, targetCheck.error, null);
+      return;
+    }
+    const db = getDb();
+    const record = db.webhooks.find((w) => w.id === id);
+    if (!record) {
+      sendResponse(res, 404, 'Webhook 订阅不存在', null);
+      return;
+    }
+    record.name = parsed.data.name;
+    record.url = parsed.data.url;
+    record.events = events;
+    record.remark = parsed.data.remark;
+    record.updatedAt = new Date().toISOString();
+    persistDb(db);
+    sendResponse(res, 200, 'Webhook 订阅配置已更新', serializeWebhook(record));
+  });
+
+  router.patch('/webhooks/:id/status', requirePermission('system:webhook:update'), (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = z.object({ status: z.union([z.literal(0), z.literal(1)]) }).safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, '状态参数不合法', null);
+      return;
+    }
+    const db = getDb();
+    const record = db.webhooks.find((w) => w.id === id);
+    if (!record) {
+      sendResponse(res, 404, 'Webhook 订阅不存在', null);
+      return;
+    }
+    if (parsed.data.status === 1 && !record.secretEnc) {
+      sendResponse(res, 400, '该示例订阅尚未置入签名密钥，请先执行「轮换密钥」后再启用', null);
+      return;
+    }
+    record.status = parsed.data.status;
+    record.updatedAt = new Date().toISOString();
+    persistDb(db);
+    sendResponse(res, 200, record.status === 1 ? 'Webhook 订阅已启用' : 'Webhook 订阅已停用', serializeWebhook(record));
+  });
+
+  router.post('/webhooks/:id/rotate-secret', requirePermission('system:webhook:update'), (req, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const record = db.webhooks.find((w) => w.id === id);
+    if (!record) {
+      sendResponse(res, 404, 'Webhook 订阅不存在', null);
+      return;
+    }
+    const { plainSecret, secretMasked } = generateWebhookSecret();
+    record.secretMasked = secretMasked;
+    record.secretEnc = encryptWebhookSecret(plainSecret);
+    record.updatedAt = new Date().toISOString();
+    persistDb(db);
+    sendResponse(res, 200, '签名密钥已轮换，请立即保存新明文密钥', {
+      webhook: serializeWebhook(record),
+      plainSecret,
+    });
+  });
+
+  router.post('/webhooks/:id/test', requirePermission('system:webhook:update'), async (req, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const record = db.webhooks.find((w) => w.id === id);
+    if (!record) {
+      sendResponse(res, 404, 'Webhook 订阅不存在', null);
+      return;
+    }
+    const delivery = await deliverWebhook(
+      record,
+      'webhook.ping',
+      { message: 'ping', webhookId: record.id, webhookName: record.name },
+      'test',
+      req.auth!.user.username,
+    );
+    sendResponse(
+      res,
+      200,
+      delivery.status === 'success' ? '测试事件已成功投递' : `测试投递失败：${delivery.errorMessage || '目标异常'}`,
+      delivery,
+    );
+  });
+
+  router.delete('/webhooks/:id', requirePermission('system:webhook:delete'), (req, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const idx = db.webhooks.findIndex((w) => w.id === id);
+    if (idx === -1) {
+      sendResponse(res, 404, 'Webhook 订阅不存在', null);
+      return;
+    }
+    db.webhooks.splice(idx, 1);
+    db.webhookDeliveries = db.webhookDeliveries.filter((d) => d.webhookId !== id);
+    persistDb(db);
+    sendResponse(res, 200, 'Webhook 订阅及关联投递记录已删除', null);
   });
 
   // API 404 fallback
