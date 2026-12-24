@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { hashPassword } from './crypto.ts';
+import { hashApiKey, hashPassword } from './crypto.ts';
 import type {
+  ApiKeyRecord,
   ConfigRecord,
   DatabaseState,
   DeptRecord,
@@ -865,6 +866,120 @@ function createDefaultJobLogs(): JobLogRecord[] {
   ];
 }
 
+function createPhase2ApiKeyMenus(baseTime: string): MenuRecord[] {
+  return [
+    {
+      id: 140,
+      parentId: 2,
+      name: 'API 密钥',
+      type: 'menu',
+      path: '/system/api-keys',
+      component: 'pages/api-key',
+      icon: 'KeyRound',
+      permissionKey: 'system:api_key:list',
+      sort: 12,
+      hidden: false,
+      keepAlive: true,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 141,
+      parentId: 140,
+      name: '新增密钥',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:api_key:create',
+      sort: 1,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 142,
+      parentId: 140,
+      name: '编辑与轮换',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:api_key:update',
+      sort: 2,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+    {
+      id: 143,
+      parentId: 140,
+      name: '删除密钥',
+      type: 'button',
+      path: '',
+      component: '',
+      icon: '',
+      permissionKey: 'system:api_key:delete',
+      sort: 3,
+      hidden: false,
+      keepAlive: false,
+      status: 1,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+    },
+  ];
+}
+
+function createDefaultApiKeys(baseTime: string): ApiKeyRecord[] {
+  return [
+    {
+      id: 1,
+      name: 'SIEM 审计日志采集',
+      keyPrefix: 'gsk_demo0001siem',
+      keyMasked: 'gsk_demo0001siem...9f2a',
+      keyHash: hashApiKey('placeholder-non-usable-seed-siem-key'),
+      ownerId: 1,
+      ownerUsername: 'admin',
+      scopes: ['system:log:list', 'system:login_log:list', 'dashboard:view'],
+      allowedIps: ['10.24.0.0/16'],
+      status: 1,
+      expiresAt: null,
+      usageCount: 384,
+      lastUsedAt: daysAgoIso(0, 7, 45),
+      lastUsedIp: '10.24.10.12',
+      remark: '示例只读审计采集密钥（种子占位哈希，请新建或轮换后调用）',
+      createdBy: 'admin',
+      createdAt: baseTime,
+      updatedAt: daysAgoIso(0, 7, 45),
+    },
+    {
+      id: 2,
+      name: '旧版 BI 同步任务',
+      keyPrefix: 'gsk_demo0002bi01',
+      keyMasked: 'gsk_demo0002bi01...3c7e',
+      keyHash: hashApiKey('placeholder-non-usable-seed-bi-key'),
+      ownerId: 1,
+      ownerUsername: 'admin',
+      scopes: ['system:user:list', 'system:dept:list'],
+      allowedIps: [],
+      status: 0,
+      expiresAt: daysAgoIso(2, 0, 0),
+      usageCount: 52,
+      lastUsedAt: daysAgoIso(3, 18, 20),
+      lastUsedIp: '192.168.10.8',
+      remark: '历史迁移停用密钥示例',
+      createdBy: 'admin',
+      createdAt: daysAgoIso(30, 10, 0),
+      updatedAt: daysAgoIso(2, 0, 5),
+    },
+  ];
+}
+
 function createDefaultIpRules(baseTime: string): IpRuleRecord[] {
   return [
     {
@@ -1604,16 +1719,17 @@ function createInitialSeed(): DatabaseState {
     ...createPhase2LoginLogMenus(baseTime),
     ...createPhase2IpRuleMenus(baseTime),
     ...createPhase2JobMenus(baseTime),
+    ...createPhase2ApiKeyMenus(baseTime),
   ];
 
   // Role -> Menu bindings
   const roleMenus: RoleMenuRecord[] = [
     // super_admin gets all menus
     ...menus.map((m) => ({ roleId: 1, menuId: m.id })),
-    // ops_admin: dashboard, users (all except delete), depts (list/create/update), dicts (all), configs (list/update), notices (list/create/update/publish), sessions (list/revoke), logs, login-logs (read), ip-rules (list/create/update), jobs (list/create/update/run), profile
-    ...[1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94, 100, 101, 110, 120, 121, 122, 130, 131, 132, 134].map((menuId) => ({ roleId: 2, menuId })),
-    // auditor: dashboard, dicts (read), notices (read), sessions (read), logs (read + export), login-logs (read + export), ip-rules (read), jobs (read), profile
-    ...[1, 2, 40, 50, 51, 60, 90, 100, 110, 111, 120, 130].map((menuId) => ({ roleId: 3, menuId })),
+    // ops_admin: operational permissions incl. api-keys (list/create/update)
+    ...[1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94, 100, 101, 110, 120, 121, 122, 130, 131, 132, 134, 140, 141, 142].map((menuId) => ({ roleId: 2, menuId })),
+    // auditor: read-only incl. api-keys (list)
+    ...[1, 2, 40, 50, 51, 60, 90, 100, 110, 111, 120, 130, 140].map((menuId) => ({ roleId: 3, menuId })),
     // user_viewer: dashboard, users (read ONLY), profile — tests RBAC 403 enforcement!
     ...[1, 2, 10, 60].map((menuId) => ({ roleId: 4, menuId })),
   ];
@@ -1755,12 +1871,13 @@ function createInitialSeed(): DatabaseState {
   const ipRules = createDefaultIpRules(baseTime);
   const jobs = createDefaultJobs(baseTime);
   const jobLogs = createDefaultJobLogs();
+  const apiKeys = createDefaultApiKeys(baseTime);
 
   return {
     seq: {
       users: users.length,
       roles: roles.length,
-      menus: 134,
+      menus: 143,
       depts: depts.length,
       dictTypes: dictTypes.length,
       dictItems: dictItems.length,
@@ -1771,6 +1888,7 @@ function createInitialSeed(): DatabaseState {
       ipRules: ipRules.length,
       jobs: jobs.length,
       jobLogs: jobLogs.length,
+      apiKeys: apiKeys.length,
     },
     users,
     roles,
@@ -1789,6 +1907,7 @@ function createInitialSeed(): DatabaseState {
     ipRules,
     jobs,
     jobLogs,
+    apiKeys,
   };
 }
 
@@ -2085,6 +2204,39 @@ function ensurePhase2Migrations(state: DatabaseState): boolean {
       state.roleMenus.push({ roleId: 3, menuId: 130 });
     }
     state.seq.menus = Math.max(state.seq.menus, 134);
+    dirty = true;
+  }
+
+  // Ensure API Keys & menus exist for existing stores
+  if (!Array.isArray(state.apiKeys)) {
+    state.apiKeys = createDefaultApiKeys(now);
+    state.seq.apiKeys = state.apiKeys.length;
+    dirty = true;
+  }
+  if (typeof state.seq.apiKeys !== 'number') {
+    state.seq.apiKeys = state.apiKeys.reduce((max, k) => Math.max(max, k.id), 0);
+    dirty = true;
+  }
+  const hasApiKeyMenu = state.menus.some((m) => m.path === '/system/api-keys');
+  if (!hasApiKeyMenu) {
+    const apiKeyMenus = createPhase2ApiKeyMenus(now);
+    for (const am of apiKeyMenus) {
+      if (!state.menus.some((m) => m.id === am.id)) {
+        state.menus.push(am);
+      }
+      if (!state.roleMenus.some((rm) => rm.roleId === 1 && rm.menuId === am.id)) {
+        state.roleMenus.push({ roleId: 1, menuId: am.id });
+      }
+    }
+    for (const mid of [140, 141, 142]) {
+      if (!state.roleMenus.some((rm) => rm.roleId === 2 && rm.menuId === mid)) {
+        state.roleMenus.push({ roleId: 2, menuId: mid });
+      }
+    }
+    if (!state.roleMenus.some((rm) => rm.roleId === 3 && rm.menuId === 140)) {
+      state.roleMenus.push({ roleId: 3, menuId: 140 });
+    }
+    state.seq.menus = Math.max(state.seq.menus, 143);
     dirty = true;
   }
 

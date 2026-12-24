@@ -159,6 +159,15 @@ func New(cfg *config.Config, db *gorm.DB) *gin.Engine {
 	authed.POST("/jobs/:id/run", middleware.RequirePermission("system:job:run"), h.RunJob)
 	authed.DELETE("/jobs/:id", middleware.RequirePermission("system:job:delete"), h.DeleteJob)
 
+	// API keys & access tokens
+	authed.GET("/api-keys/stats", middleware.RequirePermission("system:api_key:list"), h.APIKeyStats)
+	authed.GET("/api-keys", middleware.RequirePermission("system:api_key:list"), h.ListAPIKeys)
+	authed.POST("/api-keys", middleware.RequirePermission("system:api_key:create"), h.CreateAPIKey)
+	authed.PUT("/api-keys/:id", middleware.RequirePermission("system:api_key:update"), h.UpdateAPIKey)
+	authed.PATCH("/api-keys/:id/status", middleware.RequirePermission("system:api_key:update"), h.ToggleAPIKeyStatus)
+	authed.POST("/api-keys/:id/rotate", middleware.RequirePermission("system:api_key:update"), h.RotateAPIKey)
+	authed.DELETE("/api-keys/:id", middleware.RequirePermission("system:api_key:delete"), h.DeleteAPIKey)
+
 	r.NoRoute(func(c *gin.Context) {
 		response.Fail(c, http.StatusNotFound, "接口不存在")
 	})

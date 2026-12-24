@@ -7,6 +7,7 @@ import (
 
 	"go-admin/internal/config"
 	"go-admin/internal/model"
+	"go-admin/internal/service"
 	"go-admin/pkg/hash"
 
 	"go.uber.org/zap"
@@ -55,6 +56,7 @@ func Connect(cfg *config.Config, log *zap.Logger) (*gorm.DB, error) {
 		&model.IpRule{},
 		&model.ScheduledJob{},
 		&model.JobLog{},
+		&model.ApiKey{},
 	); err != nil {
 		return nil, fmt.Errorf("auto migrate: %w", err)
 	}
@@ -159,6 +161,10 @@ func seedIfEmpty(db *gorm.DB, log *zap.Logger) error {
 			{ID: 132, ParentID: 130, Name: "编辑任务", Type: "button", PermissionKey: "system:job:update", Sort: 2, Status: 1},
 			{ID: 133, ParentID: 130, Name: "删除任务", Type: "button", PermissionKey: "system:job:delete", Sort: 3, Status: 1},
 			{ID: 134, ParentID: 130, Name: "执行任务", Type: "button", PermissionKey: "system:job:run", Sort: 4, Status: 1},
+			{ID: 140, ParentID: 2, Name: "API 密钥", Type: "menu", Path: "/system/api-keys", Component: "pages/api-key", Icon: "KeyRound", PermissionKey: "system:api_key:list", Sort: 12, Status: 1, KeepAlive: true},
+			{ID: 141, ParentID: 140, Name: "新增密钥", Type: "button", PermissionKey: "system:api_key:create", Sort: 1, Status: 1},
+			{ID: 142, ParentID: 140, Name: "编辑与轮换", Type: "button", PermissionKey: "system:api_key:update", Sort: 2, Status: 1},
+			{ID: 143, ParentID: 140, Name: "删除密钥", Type: "button", PermissionKey: "system:api_key:delete", Sort: 3, Status: 1},
 		}
 		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&menus).Error; err != nil {
 			return err
@@ -169,10 +175,10 @@ func seedIfEmpty(db *gorm.DB, log *zap.Logger) error {
 		for _, m := range menus {
 			roleMenus = append(roleMenus, model.RoleMenu{RoleID: 1, MenuID: m.ID})
 		}
-		for _, mid := range []int64{1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94, 100, 101, 110, 120, 121, 122, 130, 131, 132, 134} {
+		for _, mid := range []int64{1, 2, 10, 11, 12, 14, 15, 16, 17, 40, 41, 42, 43, 50, 60, 70, 72, 80, 81, 82, 90, 91, 92, 94, 100, 101, 110, 120, 121, 122, 130, 131, 132, 134, 140, 141, 142} {
 			roleMenus = append(roleMenus, model.RoleMenu{RoleID: 2, MenuID: mid})
 		}
-		for _, mid := range []int64{1, 2, 40, 50, 51, 60, 90, 100, 110, 111, 120, 130} {
+		for _, mid := range []int64{1, 2, 40, 50, 51, 60, 90, 100, 110, 111, 120, 130, 140} {
 			roleMenus = append(roleMenus, model.RoleMenu{RoleID: 3, MenuID: mid})
 		}
 		for _, mid := range []int64{1, 2, 10, 60} {
@@ -337,6 +343,23 @@ func seedIfEmpty(db *gorm.DB, log *zap.Logger) error {
 			return err
 		}
 		syncSeq(db, "job_logs")
+	}
+
+	var apiKeyCount int64
+	db.Model(&model.ApiKey{}).Count(&apiKeyCount)
+	if apiKeyCount == 0 {
+		now := time.Now().UTC()
+		h2 := now.Add(-2 * time.Hour)
+		d2 := now.AddDate(0, 0, -2)
+		d3 := now.AddDate(0, 0, -3)
+		apiKeys := []model.ApiKey{
+			{ID: 1, Name: "SIEM 审计日志采集", KeyPrefix: "gsk_demo0001siem", KeyMasked: "gsk_demo0001siem...9f2a", KeyHash: service.HashAPIKey("placeholder-non-usable-seed-siem-key"), OwnerID: 1, OwnerUsername: "admin", ScopesJSON: `["system:log:list","system:login_log:list","dashboard:view"]`, AllowedIPsJSON: `["10.24.0.0/16"]`, Status: 1, UsageCount: 384, LastUsedAt: &h2, LastUsedIP: "10.24.10.12", Remark: "示例只读审计采集密钥（种子占位哈希，请新建或轮换后调用）", CreatedBy: "admin"},
+			{ID: 2, Name: "旧版 BI 同步任务", KeyPrefix: "gsk_demo0002bi01", KeyMasked: "gsk_demo0002bi01...3c7e", KeyHash: service.HashAPIKey("placeholder-non-usable-seed-bi-key"), OwnerID: 1, OwnerUsername: "admin", ScopesJSON: `["system:user:list","system:dept:list"]`, AllowedIPsJSON: `[]`, Status: 0, ExpiresAt: &d2, UsageCount: 52, LastUsedAt: &d3, LastUsedIP: "192.168.10.8", Remark: "历史迁移停用密钥示例", CreatedBy: "admin"},
+		}
+		if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&apiKeys).Error; err != nil {
+			return err
+		}
+		syncSeq(db, "api_keys")
 	}
 
 	return nil

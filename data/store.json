@@ -2,17 +2,18 @@
   "seq": {
     "users": 14,
     "roles": 4,
-    "menus": 134,
+    "menus": 143,
     "depts": 8,
     "dictTypes": 5,
     "dictItems": 15,
-    "operationLogs": 271,
+    "operationLogs": 284,
     "configs": 8,
     "notices": 4,
-    "loginLogs": 28,
+    "loginLogs": 35,
     "ipRules": 4,
     "jobs": 6,
-    "jobLogs": 5
+    "jobLogs": 5,
+    "apiKeys": 3
   },
   "users": [
     {
@@ -1190,6 +1191,70 @@
       "status": 1,
       "createdAt": "2026-12-23T05:45:41.633Z",
       "updatedAt": "2026-12-23T05:45:41.633Z"
+    },
+    {
+      "id": 140,
+      "parentId": 2,
+      "name": "API 密钥",
+      "type": "menu",
+      "path": "/system/api-keys",
+      "component": "pages/api-key",
+      "icon": "KeyRound",
+      "permissionKey": "system:api_key:list",
+      "sort": 12,
+      "hidden": false,
+      "keepAlive": true,
+      "status": 1,
+      "createdAt": "2026-12-24T02:35:14.571Z",
+      "updatedAt": "2026-12-24T02:35:14.571Z"
+    },
+    {
+      "id": 141,
+      "parentId": 140,
+      "name": "新增密钥",
+      "type": "button",
+      "path": "",
+      "component": "",
+      "icon": "",
+      "permissionKey": "system:api_key:create",
+      "sort": 1,
+      "hidden": false,
+      "keepAlive": false,
+      "status": 1,
+      "createdAt": "2026-12-24T02:35:14.571Z",
+      "updatedAt": "2026-12-24T02:35:14.571Z"
+    },
+    {
+      "id": 142,
+      "parentId": 140,
+      "name": "编辑与轮换",
+      "type": "button",
+      "path": "",
+      "component": "",
+      "icon": "",
+      "permissionKey": "system:api_key:update",
+      "sort": 2,
+      "hidden": false,
+      "keepAlive": false,
+      "status": 1,
+      "createdAt": "2026-12-24T02:35:14.571Z",
+      "updatedAt": "2026-12-24T02:35:14.571Z"
+    },
+    {
+      "id": 143,
+      "parentId": 140,
+      "name": "删除密钥",
+      "type": "button",
+      "path": "",
+      "component": "",
+      "icon": "",
+      "permissionKey": "system:api_key:delete",
+      "sort": 3,
+      "hidden": false,
+      "keepAlive": false,
+      "status": 1,
+      "createdAt": "2026-12-24T02:35:14.571Z",
+      "updatedAt": "2026-12-24T02:35:14.571Z"
     }
   ],
   "roleMenus": [
@@ -1604,6 +1669,38 @@
     {
       "roleId": 3,
       "menuId": 130
+    },
+    {
+      "roleId": 1,
+      "menuId": 140
+    },
+    {
+      "roleId": 1,
+      "menuId": 141
+    },
+    {
+      "roleId": 1,
+      "menuId": 142
+    },
+    {
+      "roleId": 1,
+      "menuId": 143
+    },
+    {
+      "roleId": 2,
+      "menuId": 140
+    },
+    {
+      "roleId": 2,
+      "menuId": 141
+    },
+    {
+      "roleId": 2,
+      "menuId": 142
+    },
+    {
+      "roleId": 3,
+      "menuId": 140
     }
   ],
   "depts": [
@@ -5999,6 +6096,201 @@
       "durationMs": 5,
       "userAgent": "node",
       "createdAt": "2026-12-23T05:45:49.503Z"
+    },
+    {
+      "id": 272,
+      "userId": 1,
+      "username": "admin",
+      "nickname": "系统管理员",
+      "ip": "127.0.0.1",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "action": "账号登录",
+      "params": "{\"username\":\"admin\",\"password\":\"***\"}",
+      "statusCode": 200,
+      "durationMs": 110,
+      "userAgent": "node",
+      "createdAt": "2026-12-24T02:35:21.162Z"
+    },
+    {
+      "id": 273,
+      "userId": 1,
+      "username": "admin",
+      "nickname": "系统管理员",
+      "ip": "127.0.0.1",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "action": "账号登录",
+      "params": "{\"username\":\"admin\",\"password\":\"***\"}",
+      "statusCode": 200,
+      "durationMs": 82,
+      "userAgent": "node",
+      "createdAt": "2026-12-24T02:35:30.943Z"
+    },
+    {
+      "id": 274,
+      "userId": 2,
+      "username": "operator",
+      "nickname": "王敏（查看员）",
+      "ip": "127.0.0.1",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "action": "账号登录",
+      "params": "{\"username\":\"operator\",\"password\":\"***\"}",
+      "statusCode": 200,
+      "durationMs": 61,
+      "userAgent": "node",
+      "createdAt": "2026-12-24T02:35:31.018Z"
+    },
+    {
+      "id": 275,
+      "userId": 3,
+      "username": "auditor",
+      "nickname": "陈建国（审计）",
+      "ip": "127.0.0.1",
+      "method": "POST",
+      "path": "/api/v1/auth/login",
+      "action": "账号登录",
+      "params": "{\"username\":\"auditor\",\"password\":\"***\"}",
+      "statusCode": 200,
+      "durationMs": 58,
+      "userAgent": "node",
+      "createdAt": "2026-12-24T02:35:31.081Z"
+    },
+    {
+      "id": 276,
+      "userId": 3,
+      "username": "auditor",
+      "nickname": "陈建国（审计）",
+      "ip": "127.0.0.1",
+      "method": "POST",
+      "path": "/api/v1/api-keys",
+      "action": "创建 API 密钥",
+      "params": "{\"name\":\"aud-test\",\"scopes\":[\"dashboard:view\"]}",
+      "statusCode": 403,
+      "durationMs": 1,
+      "userAgent": "node",
+      "createdAt": "2026-12-24T02:35:31.125Z"
+    },
+    {
+      "id": 277,
+      "userId": 1,
+      "username": "admin",
+      "nickname": "系统管理员",
+      "ip": "127.0.0.1",
+      "method": "POST",
+      "path": "/api/v1/api-keys",
+      "action": "创建 API 密钥",
+      "params": "{\"name\":\"Smoke Test Key\",\"scopes\":[\"dashboard:view\"],\"allowedIps\":[\"127.0.0.1\"],\"remark\":\"automated smoke test\"}",
+      "statusCode": 200,
+      "durationMs": 5,
+      "userAgent": "node",
+      "createdAt": "2026-12-24T02:35:31.135Z"
+    },
+    {
+      "id": 278,
+      "userId": 1,
+      "username": "admin",
+      "nickname": "系统管理员",
+      "ip": "127.0.0.1",
+      "method": "PUT",
+      "path": "/api/v1/api-keys/3",
+      "action": "编辑 API 密钥",
+      "params": "{\"name\":\"Smoke Test Key Updated\",\"scopes\":[\"dashboard:view\"],\"allowedIps\":[\"127.0.0.1\"],\"remark\":\"updated\"}",
+      "statusCode": 200,
+      "durationMs": 4,
+      "userAgent": "node",
+      "createdAt": "2026-12-24T02:35:31.155Z"
+    },
+    {
+      "id": 279,
+      "userId": 1,
+      "username": "admin",
+      "nickname": "系统管理员",
+      "ip": "127.0.0.1",
+      "method": "POST",
+      "path": "/api/v1/api-keys/3/rotate",
+      "action": "轮换 API 密钥",
+      "params": "{}",
+      "statusCode": 200,
+      "durationMs": 5,
+      "userAgent": "node",
+      "createdAt": "2026-12-24T02:35:31.164Z"
+    },
+    {
+      "id": 280,
+      "userId": 1,
+      "username": "admin",
+      "nickname": "系统管理员",
+      "ip": "127.0.0.1",
+      "method": "PATCH",
+      "path": "/api/v1/api-keys/3/status",
+      "action": "启停 API 密钥",
+      "params": "{\"status\":0}",
+      "statusCode": 200,
+      "durationMs": 4,
+      "userAgent": "node",
+      "createdAt": "2026-12-24T02:35:31.178Z"
+    },
+    {
+      "id": 281,
+      "userId": 1,
+      "username": "admin",
+      "nickname": "系统管理员",
+      "ip": "127.0.0.1",
+      "method": "DELETE",
+      "path": "/api/v1/api-keys/3",
+      "action": "删除 API 密钥",
+      "params": "{}",
+      "statusCode": 200,
+      "durationMs": 3,
+      "userAgent": "node",
+      "createdAt": "2026-12-24T02:35:31.185Z"
+    },
+    {
+      "id": 282,
+      "userId": 1,
+      "username": "admin",
+      "nickname": "系统管理员",
+      "ip": "127.0.0.1",
+      "method": "POST",
+      "path": "/api/v1/auth/logout",
+      "action": "退出登录",
+      "params": "{}",
+      "statusCode": 200,
+      "durationMs": 5,
+      "userAgent": "node",
+      "createdAt": "2026-12-24T02:35:31.193Z"
+    },
+    {
+      "id": 283,
+      "userId": 2,
+      "username": "operator",
+      "nickname": "王敏（查看员）",
+      "ip": "127.0.0.1",
+      "method": "POST",
+      "path": "/api/v1/auth/logout",
+      "action": "退出登录",
+      "params": "{}",
+      "statusCode": 200,
+      "durationMs": 5,
+      "userAgent": "node",
+      "createdAt": "2026-12-24T02:35:31.201Z"
+    },
+    {
+      "id": 284,
+      "userId": 3,
+      "username": "auditor",
+      "nickname": "陈建国（审计）",
+      "ip": "127.0.0.1",
+      "method": "POST",
+      "path": "/api/v1/auth/logout",
+      "action": "退出登录",
+      "params": "{}",
+      "statusCode": 200,
+      "durationMs": 13,
+      "userAgent": "node",
+      "createdAt": "2026-12-24T02:35:31.217Z"
     }
   ],
   "configs": [
@@ -6384,6 +6676,74 @@
       "lastActiveAt": "2026-12-23T05:45:49.384Z",
       "expiresAt": "2026-12-23T06:45:49.384Z",
       "revokedAt": "2026-12-23T05:45:49.499Z",
+      "revokedBy": "auditor",
+      "status": "revoked"
+    },
+    {
+      "jti": "a0f98185-1c1f-4777-823b-e3fe7a003bd3",
+      "userId": 1,
+      "username": "admin",
+      "nickname": "系统管理员",
+      "deptId": 1,
+      "ip": "127.0.0.1",
+      "userAgent": "node",
+      "browser": "HTTP Client",
+      "os": "未知系统",
+      "loginAt": "2026-12-24T02:35:21.149Z",
+      "lastActiveAt": "2026-12-24T02:35:21.149Z",
+      "expiresAt": "2026-12-24T03:35:21.149Z",
+      "revokedAt": null,
+      "revokedBy": null,
+      "status": "active"
+    },
+    {
+      "jti": "7dfb2753-006f-4053-8395-fecd19d3c7dc",
+      "userId": 1,
+      "username": "admin",
+      "nickname": "系统管理员",
+      "deptId": 1,
+      "ip": "127.0.0.1",
+      "userAgent": "node",
+      "browser": "HTTP Client",
+      "os": "未知系统",
+      "loginAt": "2026-12-24T02:35:30.937Z",
+      "lastActiveAt": "2026-12-24T02:35:30.937Z",
+      "expiresAt": "2026-12-24T03:35:30.937Z",
+      "revokedAt": "2026-12-24T02:35:31.189Z",
+      "revokedBy": "admin",
+      "status": "revoked"
+    },
+    {
+      "jti": "bf972266-9324-4f6d-af08-5923916344a9",
+      "userId": 2,
+      "username": "operator",
+      "nickname": "王敏（查看员）",
+      "deptId": 7,
+      "ip": "127.0.0.1",
+      "userAgent": "node",
+      "browser": "HTTP Client",
+      "os": "未知系统",
+      "loginAt": "2026-12-24T02:35:31.010Z",
+      "lastActiveAt": "2026-12-24T02:35:31.010Z",
+      "expiresAt": "2026-12-24T03:35:31.010Z",
+      "revokedAt": "2026-12-24T02:35:31.197Z",
+      "revokedBy": "operator",
+      "status": "revoked"
+    },
+    {
+      "jti": "bb7d8af1-ac71-47b1-af57-d2de85bd396e",
+      "userId": 3,
+      "username": "auditor",
+      "nickname": "陈建国（审计）",
+      "deptId": 8,
+      "ip": "127.0.0.1",
+      "userAgent": "node",
+      "browser": "HTTP Client",
+      "os": "未知系统",
+      "loginAt": "2026-12-24T02:35:31.075Z",
+      "lastActiveAt": "2026-12-24T02:35:31.075Z",
+      "expiresAt": "2026-12-24T03:35:31.075Z",
+      "revokedAt": "2026-12-24T02:35:31.204Z",
       "revokedBy": "auditor",
       "status": "revoked"
     }
@@ -6780,6 +7140,104 @@
       "status": "logout",
       "message": "主动退出登录",
       "createdAt": "2026-12-23T05:45:49.499Z"
+    },
+    {
+      "id": 29,
+      "userId": 1,
+      "username": "admin",
+      "nickname": "系统管理员",
+      "deptId": 1,
+      "ip": "127.0.0.1",
+      "userAgent": "node",
+      "browser": "HTTP Client",
+      "os": "未知系统",
+      "status": "success",
+      "message": "登录成功",
+      "createdAt": "2026-12-24T02:35:21.150Z"
+    },
+    {
+      "id": 30,
+      "userId": 1,
+      "username": "admin",
+      "nickname": "系统管理员",
+      "deptId": 1,
+      "ip": "127.0.0.1",
+      "userAgent": "node",
+      "browser": "HTTP Client",
+      "os": "未知系统",
+      "status": "success",
+      "message": "登录成功",
+      "createdAt": "2026-12-24T02:35:30.937Z"
+    },
+    {
+      "id": 31,
+      "userId": 2,
+      "username": "operator",
+      "nickname": "王敏（查看员）",
+      "deptId": 7,
+      "ip": "127.0.0.1",
+      "userAgent": "node",
+      "browser": "HTTP Client",
+      "os": "未知系统",
+      "status": "success",
+      "message": "登录成功",
+      "createdAt": "2026-12-24T02:35:31.010Z"
+    },
+    {
+      "id": 32,
+      "userId": 3,
+      "username": "auditor",
+      "nickname": "陈建国（审计）",
+      "deptId": 8,
+      "ip": "127.0.0.1",
+      "userAgent": "node",
+      "browser": "HTTP Client",
+      "os": "未知系统",
+      "status": "success",
+      "message": "登录成功",
+      "createdAt": "2026-12-24T02:35:31.075Z"
+    },
+    {
+      "id": 33,
+      "userId": 1,
+      "username": "admin",
+      "nickname": "系统管理员",
+      "deptId": 1,
+      "ip": "127.0.0.1",
+      "userAgent": "node",
+      "browser": "HTTP Client",
+      "os": "未知系统",
+      "status": "logout",
+      "message": "主动退出登录",
+      "createdAt": "2026-12-24T02:35:31.189Z"
+    },
+    {
+      "id": 34,
+      "userId": 2,
+      "username": "operator",
+      "nickname": "王敏（查看员）",
+      "deptId": 7,
+      "ip": "127.0.0.1",
+      "userAgent": "node",
+      "browser": "HTTP Client",
+      "os": "未知系统",
+      "status": "logout",
+      "message": "主动退出登录",
+      "createdAt": "2026-12-24T02:35:31.197Z"
+    },
+    {
+      "id": 35,
+      "userId": 3,
+      "username": "auditor",
+      "nickname": "陈建国（审计）",
+      "deptId": 8,
+      "ip": "127.0.0.1",
+      "userAgent": "node",
+      "browser": "HTTP Client",
+      "os": "未知系统",
+      "status": "logout",
+      "message": "主动退出登录",
+      "createdAt": "2026-12-24T02:35:31.204Z"
     }
   ],
   "ipRules": [
@@ -6962,6 +7420,57 @@
       "durationMs": 3,
       "triggeredBy": "admin",
       "executedAt": "2026-12-23T08:45:00.000Z"
+    }
+  ],
+  "apiKeys": [
+    {
+      "id": 1,
+      "name": "SIEM 审计日志采集",
+      "keyPrefix": "gsk_demo0001siem",
+      "keyMasked": "gsk_demo0001siem...9f2a",
+      "keyHash": "ba296775f95fa185a3c014193c581122f9e9ce052a29dac1e9712cfb246a080e",
+      "ownerId": 1,
+      "ownerUsername": "admin",
+      "scopes": [
+        "system:log:list",
+        "system:login_log:list",
+        "dashboard:view"
+      ],
+      "allowedIps": [
+        "10.24.0.0/16"
+      ],
+      "status": 1,
+      "expiresAt": null,
+      "usageCount": 384,
+      "lastUsedAt": "2026-12-24T07:45:00.000Z",
+      "lastUsedIp": "10.24.10.12",
+      "remark": "示例只读审计采集密钥（种子占位哈希，请新建或轮换后调用）",
+      "createdBy": "admin",
+      "createdAt": "2026-12-24T02:35:14.571Z",
+      "updatedAt": "2026-12-24T07:45:00.000Z"
+    },
+    {
+      "id": 2,
+      "name": "旧版 BI 同步任务",
+      "keyPrefix": "gsk_demo0002bi01",
+      "keyMasked": "gsk_demo0002bi01...3c7e",
+      "keyHash": "4cb984124657f71b48c8b07e36b0e2e3968cfbeb7a780739fde65acd8aa15d93",
+      "ownerId": 1,
+      "ownerUsername": "admin",
+      "scopes": [
+        "system:user:list",
+        "system:dept:list"
+      ],
+      "allowedIps": [],
+      "status": 0,
+      "expiresAt": "2026-12-22T00:00:00.000Z",
+      "usageCount": 52,
+      "lastUsedAt": "2026-12-21T18:20:00.000Z",
+      "lastUsedIp": "192.168.10.8",
+      "remark": "历史迁移停用密钥示例",
+      "createdBy": "admin",
+      "createdAt": "2026-11-24T10:00:00.000Z",
+      "updatedAt": "2026-12-22T00:05:00.000Z"
     }
   ]
 }

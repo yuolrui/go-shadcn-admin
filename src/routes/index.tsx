@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { BlankLayout } from '@/src/layouts/blank-layout';
 import { DefaultLayout } from '@/src/layouts/default-layout';
+import { ApiKeyPage } from '@/src/pages/api-key';
 import { ConfigPage } from '@/src/pages/config';
 import { DashboardPage } from '@/src/pages/dashboard';
 import { DeptPage } from '@/src/pages/dept';
@@ -132,6 +133,14 @@ export function AppRoutes() {
           element={
             <RequirePermission permission="system:job:list">
               <JobPage />
+            </RequirePermission>
+          }
+        />
+        <Route
+          path="/system/api-keys"
+          element={
+            <RequirePermission permission="system:api_key:list">
+              <ApiKeyPage />
             </RequirePermission>
           }
         />

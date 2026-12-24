@@ -1,14 +1,23 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
+  generateApiKey,
+  hashApiKey,
   hashPassword,
   maskSensitive,
   sanitizeCsvCell,
   signJwt,
+  timingSafeEqualHex,
   verifyJwt,
   verifyPassword,
 } from './crypto.ts';
-import { evaluateIpRules, isIpRuleActive, isValidIpOrCidr, normalizeIp } from './ip.ts';
+import {
+  evaluateIpRules,
+  isIpRuleActive,
+  isValidIpOrCidr,
+  matchIpRule,
+  normalizeIp,
+} from './ip.ts';
 import {
   JOB_TARGETS,
   computeNextRunIso,
@@ -20,6 +29,7 @@ import {
 import { getConfigNumber, getConfigValue, getDb, persistDb } from './store.ts';
 import { buildDeptTree, buildMenuTree, collectDeptDescendantIds, collectDescendantIds } from './tree.ts';
 import type {
+  ApiKeyRecord,
   ConfigRecord,
   DataScope,
   DeptRecord,
@@ -345,6 +355,11 @@ function inferActionName(method: string, pathStr: string): string {
   if (pathStr.startsWith('/api/v1/jobs')) {
     return method === 'POST' ? '新增定时任务' : method === 'PUT' ? '编辑定时任务' : '删除定时任务';
   }
+  if (pathStr.includes('/api-keys') && pathStr.endsWith('/rotate')) return '轮换 API 密钥';
+  if (pathStr.includes('/api-keys') && pathStr.endsWith('/status')) return '启停 API 密钥';
+  if (pathStr.startsWith('/api/v1/api-keys')) {
+    return method === 'POST' ? '创建 API 密钥' : method === 'PUT' ? '编辑 API 密钥' : '删除 API 密钥';
+  }
   if (pathStr.startsWith('/api/v1/dicts')) {
     return method === 'POST' ? '新增字典类型' : method === 'PUT' ? '编辑字典类型' : '删除字典类型';
   }
@@ -444,6 +459,57 @@ function operationLogMiddleware(req: Request, res: Response, next: NextFunction)
 }
 
 function requireAuth(req: Request, res: Response, next: NextFunction) {
+  const apiKeyHeader = req.headers['x-api-key'];
+  const rawApiKey = Array.isArray(apiKeyHeader) ? apiKeyHeader[0]?.trim() : apiKeyHeader?.trim();
+  if (rawApiKey) {
+    if (!rawApiKey.startsWith('gsk_') || rawApiKey.length < 20) {
+      sendResponse(res, 401, 'API 密钥格式无效', null);
+      return;
+    }
+    const db = getDb();
+    const candidateHash = hashApiKey(rawApiKey);
+    const matched = db.apiKeys.find((k) => timingSafeEqualHex(k.keyHash, candidateHash));
+    if (!matched) {
+      sendResponse(res, 401, 'API 密钥无效或已被删除', null);
+      return;
+    }
+    if (matched.status !== 1) {
+      sendResponse(res, 401, 'API 密钥已停用或吊销', null);
+      return;
+    }
+    if (matched.expiresAt && new Date(matched.expiresAt).getTime() <= Date.now()) {
+      sendResponse(res, 401, 'API 密钥已过期', null);
+      return;
+    }
+    const clientIp = normalizeIp(getClientIp(req));
+    if (matched.allowedIps.length > 0 && !matched.allowedIps.some((rule) => matchIpRule(clientIp, rule))) {
+      sendResponse(res, 403, `当前来源 IP（${clientIp}）不在该 API 密钥允许的访问名单内`, null);
+      return;
+    }
+    const details = getUserAuthDetails(matched.ownerId);
+    if (!details || details.user.status !== 1) {
+      sendResponse(res, 401, 'API 密钥所属账号不存在或已被禁用', null);
+      return;
+    }
+    // Least privilege: API key requests never inherit super_admin bypass; strictly intersect scopes & owner permissions.
+    const scopedPermissions = matched.scopes.filter(
+      (scope) => details.isSuperAdmin || details.permissions.includes(scope),
+    );
+    matched.usageCount += 1;
+    matched.lastUsedAt = new Date().toISOString();
+    matched.lastUsedIp = clientIp;
+    persistDb(db);
+
+    req.auth = {
+      ...details,
+      isSuperAdmin: false,
+      permissions: scopedPermissions,
+      tokenJti: `apikey:${matched.keyPrefix}`,
+    };
+    next();
+    return;
+  }
+
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     sendResponse(res, 401, '未登录或登录状态已失效', null);
@@ -3216,6 +3282,295 @@ export function createApiRouter() {
   });
 
   startJobScheduler();
+
+  // ==================== API KEYS & ACCESS TOKENS ====================
+  const serializeApiKey = (k: ApiKeyRecord) => ({
+    id: k.id,
+    name: k.name,
+    keyPrefix: k.keyPrefix,
+    keyMasked: k.keyMasked,
+    ownerId: k.ownerId,
+    ownerUsername: k.ownerUsername,
+    scopes: k.scopes,
+    allowedIps: k.allowedIps,
+    status: k.status,
+    expiresAt: k.expiresAt,
+    usageCount: k.usageCount,
+    lastUsedAt: k.lastUsedAt,
+    lastUsedIp: k.lastUsedIp,
+    remark: k.remark,
+    createdBy: k.createdBy,
+    createdAt: k.createdAt,
+    updatedAt: k.updatedAt,
+  });
+
+  const apiKeySchema = z.object({
+    name: z.string().trim().min(2, '密钥名称至少 2 个字符').max(60, '密钥名称不能超过 60 字'),
+    scopes: z.array(z.string().trim().min(1)).min(1, '请至少选择 1 个授权权限范围').max(40),
+    allowedIps: z.array(z.string().trim().min(2)).max(20).optional().default([]),
+    expiresAt: z.string().trim().nullable().optional().default(null),
+    remark: z.string().trim().max(200).optional().default(''),
+  });
+
+  const validateAllowedIps = (ips: string[]): string[] | null => {
+    const out: string[] = [];
+    for (const raw of ips) {
+      const normalized = normalizeIp(raw);
+      if (!normalized) continue;
+      if (!isValidIpOrCidr(normalized)) return null;
+      if (!out.includes(normalized)) out.push(normalized);
+    }
+    return out;
+  };
+
+  const getAvailableApiKeyScopes = () => {
+    const db = getDb();
+    return db.menus
+      .filter((m) => m.status === 1 && m.permissionKey && m.permissionKey !== 'system:directory' && m.type !== 'directory')
+      .map((m) => ({
+        key: m.permissionKey,
+        label: m.name,
+        type: m.type,
+      }))
+      .filter((item, idx, arr) => arr.findIndex((x) => x.key === item.key) === idx)
+      .sort((a, b) => a.key.localeCompare(b.key));
+  };
+
+  router.get('/api-keys/stats', requirePermission('system:api_key:list'), (_req, res) => {
+    const db = getDb();
+    const nowMs = Date.now();
+    let activeKeys = 0;
+    let revokedKeys = 0;
+    let expiredKeys = 0;
+    let totalUsage = 0;
+    for (const k of db.apiKeys) {
+      totalUsage += k.usageCount;
+      const isExpired = Boolean(k.expiresAt && new Date(k.expiresAt).getTime() <= nowMs);
+      if (isExpired) expiredKeys += 1;
+      else if (k.status === 1) activeKeys += 1;
+      else revokedKeys += 1;
+    }
+    sendResponse(res, 200, 'success', {
+      totalKeys: db.apiKeys.length,
+      activeKeys,
+      revokedKeys,
+      expiredKeys,
+      totalUsage,
+      availableScopes: getAvailableApiKeyScopes(),
+    });
+  });
+
+  router.get('/api-keys', requirePermission('system:api_key:list'), (req, res) => {
+    const db = getDb();
+    const { page, pageSize } = parsePagination(req.query);
+    const keyword = String(req.query.keyword ?? '').trim().toLowerCase();
+    const statusFilter = String(req.query.status ?? '').trim();
+
+    const filtered = db.apiKeys
+      .filter((k) => {
+        if ((statusFilter === '0' || statusFilter === '1') && String(k.status) !== statusFilter) {
+          return false;
+        }
+        if (keyword) {
+          return (
+            k.name.toLowerCase().includes(keyword) ||
+            k.keyPrefix.toLowerCase().includes(keyword) ||
+            k.ownerUsername.toLowerCase().includes(keyword) ||
+            k.remark.toLowerCase().includes(keyword) ||
+            k.scopes.some((s) => s.toLowerCase().includes(keyword))
+          );
+        }
+        return true;
+      })
+      .sort((a, b) => b.id - a.id);
+
+    const start = (page - 1) * pageSize;
+    sendResponse(
+      res,
+      200,
+      'success',
+      filtered.slice(start, start + pageSize).map(serializeApiKey),
+      filtered.length,
+    );
+  });
+
+  router.post('/api-keys', requirePermission('system:api_key:create'), (req, res) => {
+    const parsed = apiKeySchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const allowedIps = validateAllowedIps(parsed.data.allowedIps);
+    if (allowedIps === null) {
+      sendResponse(res, 400, '允许访问 IP 列表中包含无效的 IP 或 CIDR 格式', null);
+      return;
+    }
+    let expiresAt: string | null = null;
+    if (parsed.data.expiresAt) {
+      const ms = new Date(parsed.data.expiresAt).getTime();
+      if (!Number.isFinite(ms)) {
+        sendResponse(res, 400, '过期时间格式不合法', null);
+        return;
+      }
+      expiresAt = new Date(ms).toISOString();
+    }
+
+    const caller = req.auth!;
+    const uniqueScopes = Array.from(new Set(parsed.data.scopes));
+    if (!caller.isSuperAdmin) {
+      const unauthorized = uniqueScopes.find((s) => !caller.permissions.includes(s));
+      if (unauthorized) {
+        sendResponse(res, 403, `不可授予超出本人权限范围的标识：${unauthorized}`, null);
+        return;
+      }
+    }
+
+    const db = getDb();
+    const validPermKeys = new Set(getAvailableApiKeyScopes().map((s) => s.key));
+    const invalidScope = uniqueScopes.find((s) => !validPermKeys.has(s));
+    if (invalidScope) {
+      sendResponse(res, 400, `未知的权限标识：${invalidScope}`, null);
+      return;
+    }
+
+    const generated = generateApiKey();
+    const nowIso = new Date().toISOString();
+    db.seq.apiKeys += 1;
+    const record: ApiKeyRecord = {
+      id: db.seq.apiKeys,
+      name: parsed.data.name,
+      keyPrefix: generated.keyPrefix,
+      keyMasked: generated.keyMasked,
+      keyHash: generated.keyHash,
+      ownerId: caller.user.id,
+      ownerUsername: caller.user.username,
+      scopes: uniqueScopes,
+      allowedIps,
+      status: 1,
+      expiresAt,
+      usageCount: 0,
+      lastUsedAt: null,
+      lastUsedIp: '',
+      remark: parsed.data.remark,
+      createdBy: caller.user.username,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    db.apiKeys.push(record);
+    persistDb(db);
+    sendResponse(res, 200, 'API 密钥已创建，请立即保存（关闭后将无法再次查看明文）', {
+      apiKey: serializeApiKey(record),
+      plainKey: generated.plainKey,
+    });
+  });
+
+  router.put('/api-keys/:id', requirePermission('system:api_key:update'), (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = apiKeySchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, parsed.error.issues[0]?.message ?? '参数校验失败', null);
+      return;
+    }
+    const allowedIps = validateAllowedIps(parsed.data.allowedIps);
+    if (allowedIps === null) {
+      sendResponse(res, 400, '允许访问 IP 列表中包含无效的 IP 或 CIDR 格式', null);
+      return;
+    }
+    let expiresAt: string | null = null;
+    if (parsed.data.expiresAt) {
+      const ms = new Date(parsed.data.expiresAt).getTime();
+      if (!Number.isFinite(ms)) {
+        sendResponse(res, 400, '过期时间格式不合法', null);
+        return;
+      }
+      expiresAt = new Date(ms).toISOString();
+    }
+
+    const db = getDb();
+    const record = db.apiKeys.find((k) => k.id === id);
+    if (!record) {
+      sendResponse(res, 404, 'API 密钥不存在', null);
+      return;
+    }
+
+    const caller = req.auth!;
+    const uniqueScopes = Array.from(new Set(parsed.data.scopes));
+    if (!caller.isSuperAdmin) {
+      const unauthorized = uniqueScopes.find((s) => !caller.permissions.includes(s));
+      if (unauthorized) {
+        sendResponse(res, 403, `不可授予超出本人权限范围的标识：${unauthorized}`, null);
+        return;
+      }
+    }
+    const validPermKeys = new Set(getAvailableApiKeyScopes().map((s) => s.key));
+    const invalidScope = uniqueScopes.find((s) => !validPermKeys.has(s));
+    if (invalidScope) {
+      sendResponse(res, 400, `未知的权限标识：${invalidScope}`, null);
+      return;
+    }
+
+    record.name = parsed.data.name;
+    record.scopes = uniqueScopes;
+    record.allowedIps = allowedIps;
+    record.expiresAt = expiresAt;
+    record.remark = parsed.data.remark;
+    record.updatedAt = new Date().toISOString();
+    persistDb(db);
+    sendResponse(res, 200, 'API 密钥配置已更新', serializeApiKey(record));
+  });
+
+  router.patch('/api-keys/:id/status', requirePermission('system:api_key:update'), (req, res) => {
+    const id = Number(req.params.id);
+    const parsed = z.object({ status: z.union([z.literal(0), z.literal(1)]) }).safeParse(req.body);
+    if (!parsed.success) {
+      sendResponse(res, 400, '状态参数不合法', null);
+      return;
+    }
+    const db = getDb();
+    const record = db.apiKeys.find((k) => k.id === id);
+    if (!record) {
+      sendResponse(res, 404, 'API 密钥不存在', null);
+      return;
+    }
+    record.status = parsed.data.status;
+    record.updatedAt = new Date().toISOString();
+    persistDb(db);
+    sendResponse(res, 200, record.status === 1 ? 'API 密钥已启用' : 'API 密钥已停用', serializeApiKey(record));
+  });
+
+  router.post('/api-keys/:id/rotate', requirePermission('system:api_key:update'), (req, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const record = db.apiKeys.find((k) => k.id === id);
+    if (!record) {
+      sendResponse(res, 404, 'API 密钥不存在', null);
+      return;
+    }
+    const generated = generateApiKey();
+    record.keyPrefix = generated.keyPrefix;
+    record.keyMasked = generated.keyMasked;
+    record.keyHash = generated.keyHash;
+    record.status = 1;
+    record.updatedAt = new Date().toISOString();
+    persistDb(db);
+    sendResponse(res, 200, '密钥已轮换，旧密钥立即失效，请立即保存新明文密钥', {
+      apiKey: serializeApiKey(record),
+      plainKey: generated.plainKey,
+    });
+  });
+
+  router.delete('/api-keys/:id', requirePermission('system:api_key:delete'), (req, res) => {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const idx = db.apiKeys.findIndex((k) => k.id === id);
+    if (idx === -1) {
+      sendResponse(res, 404, 'API 密钥不存在', null);
+      return;
+    }
+    db.apiKeys.splice(idx, 1);
+    persistDb(db);
+    sendResponse(res, 200, 'API 密钥已永久删除', null);
+  });
 
   // API 404 fallback
   router.use((_req, res) => {

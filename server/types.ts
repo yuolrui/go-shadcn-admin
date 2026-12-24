@@ -253,6 +253,27 @@ export interface JobLogRecord {
   executedAt: string;
 }
 
+export interface ApiKeyRecord {
+  id: number;
+  name: string;
+  keyPrefix: string;
+  keyMasked: string;
+  keyHash: string;
+  ownerId: number;
+  ownerUsername: string;
+  scopes: string[];
+  allowedIps: string[];
+  status: number; // 1 enabled, 0 disabled
+  expiresAt: string | null;
+  usageCount: number;
+  lastUsedAt: string | null;
+  lastUsedIp: string;
+  remark: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface DatabaseState {
   seq: {
     users: number;
@@ -268,6 +289,7 @@ export interface DatabaseState {
     ipRules: number;
     jobs: number;
     jobLogs: number;
+    apiKeys: number;
   };
   users: UserRecord[];
   roles: RoleRecord[];
@@ -286,4 +308,5 @@ export interface DatabaseState {
   ipRules: IpRuleRecord[];
   jobs: JobRecord[];
   jobLogs: JobLogRecord[];
+  apiKeys: ApiKeyRecord[];
 }

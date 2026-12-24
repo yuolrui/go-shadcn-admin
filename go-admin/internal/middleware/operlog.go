@@ -84,6 +84,12 @@ func inferAction(method, path string) string {
 		return "启停定时任务"
 	case strings.HasPrefix(path, "/api/v1/jobs"):
 		return crudVerb(method, "定时任务")
+	case strings.Contains(path, "/api-keys") && strings.HasSuffix(path, "/rotate"):
+		return "轮换 API 密钥"
+	case strings.Contains(path, "/api-keys") && strings.HasSuffix(path, "/status"):
+		return "启停 API 密钥"
+	case strings.HasPrefix(path, "/api/v1/api-keys"):
+		return crudVerb(method, "API 密钥")
 	default:
 		return method + " " + path
 	}

@@ -26,6 +26,18 @@ func GetAuth(c *gin.Context) *service.AuthContext {
 
 func JWTAuth(jwtMgr *jwtutil.Manager, authSvc *service.AuthService) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if rawKey := strings.TrimSpace(c.GetHeader("X-API-Key")); rawKey != "" {
+			ctx, code, errMsg := authSvc.AuthenticateAPIKey(rawKey, c.ClientIP())
+			if errMsg != "" {
+				response.Fail(c, code, errMsg)
+				c.Abort()
+				return
+			}
+			c.Set(AuthContextKey, ctx)
+			c.Next()
+			return
+		}
+
 		header := strings.TrimSpace(c.GetHeader("Authorization"))
 		if !strings.HasPrefix(header, "Bearer ") {
 			response.Fail(c, 401, "未登录或登录状态已失效")

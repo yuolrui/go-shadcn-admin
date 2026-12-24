@@ -125,6 +125,9 @@ const SENSITIVE_KEYS = new Set([
   'authorization',
   'secret',
   'jwtsecret',
+  'apikey',
+  'plainkey',
+  'x-api-key',
 ]);
 
 export function maskSensitive(value: unknown): unknown {
@@ -150,4 +153,32 @@ export function sanitizeCsvCell(value: unknown): string {
   const str = String(value ?? '');
   const neutralized = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
   return `"${neutralized.replaceAll('"', '""')}"`;
+}
+
+export function hashApiKey(plainKey: string): string {
+  return crypto.createHash('sha256').update(plainKey).digest('hex');
+}
+
+export function generateApiKey(): {
+  plainKey: string;
+  keyPrefix: string;
+  keyMasked: string;
+  keyHash: string;
+} {
+  const shortId = crypto.randomBytes(6).toString('hex'); // 12 hex chars
+  const secret = crypto.randomBytes(16).toString('hex'); // 32 hex chars
+  const keyPrefix = `gsk_${shortId}`;
+  const plainKey = `${keyPrefix}_${secret}`;
+  const keyMasked = `${keyPrefix}...${secret.slice(-4)}`;
+  const keyHash = hashApiKey(plainKey);
+  return { plainKey, keyPrefix, keyMasked, keyHash };
+}
+
+export function timingSafeEqualHex(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(a, 'hex'), Buffer.from(b, 'hex'));
+  } catch {
+    return false;
+  }
 }

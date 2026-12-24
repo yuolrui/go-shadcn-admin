@@ -103,6 +103,68 @@ func (a *AuthContext) HasPermission(perm string) bool {
 	return a.IsSuperAdmin || a.PermSet[perm]
 }
 
+// AuthenticateAPIKey validates an X-API-Key token, checks status/expiry/allowedIPs,
+// updates usage stats, and returns a least-privilege AuthContext (IsSuperAdmin = false).
+func (s *AuthService) AuthenticateAPIKey(rawKey, clientIPRaw string) (*AuthContext, int, string) {
+	raw := strings.TrimSpace(rawKey)
+	if !strings.HasPrefix(raw, "gsk_") || len(raw) < 20 {
+		return nil, 401, "API 密钥格式无效"
+	}
+	candidateHash := HashAPIKey(raw)
+	var rec model.ApiKey
+	if err := s.db.Where("key_hash = ?", candidateHash).First(&rec).Error; err != nil {
+		return nil, 401, "API 密钥无效或已被删除"
+	}
+	if !ConstantTimeEqualHex(rec.KeyHash, candidateHash) {
+		return nil, 401, "API 密钥无效或已被删除"
+	}
+	if rec.Status != 1 {
+		return nil, 401, "API 密钥已停用或吊销"
+	}
+	now := time.Now().UTC()
+	if rec.ExpiresAt != nil && !rec.ExpiresAt.After(now) {
+		return nil, 401, "API 密钥已过期"
+	}
+	clientIP := NormalizeIP(clientIPRaw)
+	allowedIPs := UnmarshalStringList(rec.AllowedIPsJSON)
+	if len(allowedIPs) > 0 {
+		matched := false
+		for _, rule := range allowedIPs {
+			if MatchIPRule(clientIP, rule) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return nil, 403, "当前来源 IP（" + clientIP + "）不在该 API 密钥允许的访问名单内"
+		}
+	}
+	ownerCtx, err := s.LoadAuthContext(rec.OwnerID)
+	if err != nil || ownerCtx.User.Status != 1 {
+		return nil, 401, "API 密钥所属账号不存在或已被禁用"
+	}
+	scopes := UnmarshalStringList(rec.ScopesJSON)
+	effectiveSet := make(map[string]bool, len(scopes))
+	var effectivePerms []string
+	for _, sc := range scopes {
+		if (ownerCtx.IsSuperAdmin || ownerCtx.PermSet[sc]) && !effectiveSet[sc] {
+			effectiveSet[sc] = true
+			effectivePerms = append(effectivePerms, sc)
+		}
+	}
+	_ = s.db.Model(&model.ApiKey{}).Where("id = ?", rec.ID).Updates(map[string]interface{}{
+		"usage_count":  gorm.Expr("usage_count + 1"),
+		"last_used_at": now,
+		"last_used_ip": clientIP,
+	}).Error
+
+	ownerCtx.IsSuperAdmin = false
+	ownerCtx.Permissions = effectivePerms
+	ownerCtx.PermSet = effectiveSet
+	ownerCtx.TokenJTI = "apikey:" + rec.KeyPrefix
+	return ownerCtx, 200, ""
+}
+
 // LoginLimiter tracks consecutive failed logins per username+IP key.
 type LoginLimiter struct {
 	mu    sync.Mutex

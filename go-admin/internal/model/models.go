@@ -285,4 +285,27 @@ type JobLog struct {
 
 func (JobLog) TableName() string { return "job_logs" }
 
+type ApiKey struct {
+	ID             int64      `gorm:"primaryKey;autoIncrement" json:"id"`
+	Name           string     `gorm:"column:name;size:60;not null" json:"name"`
+	KeyPrefix      string     `gorm:"column:key_prefix;size:32;not null;uniqueIndex" json:"keyPrefix"`
+	KeyMasked      string     `gorm:"column:key_masked;size:48;not null" json:"keyMasked"`
+	KeyHash        string     `gorm:"column:key_hash;size:64;not null;uniqueIndex" json:"-"`
+	OwnerID        int64      `gorm:"column:owner_id;not null;index" json:"ownerId"`
+	OwnerUsername  string     `gorm:"column:owner_username;size:50;not null;default:''" json:"ownerUsername"`
+	ScopesJSON     string     `gorm:"column:scopes_json;type:text;not null;default:'[]'" json:"-"`
+	AllowedIPsJSON string     `gorm:"column:allowed_ips_json;type:text;not null;default:'[]'" json:"-"`
+	Status         int16      `gorm:"column:status;not null;default:1;index" json:"status"`
+	ExpiresAt      *time.Time `gorm:"column:expires_at;index" json:"expiresAt"`
+	UsageCount     int64      `gorm:"column:usage_count;not null;default:0" json:"usageCount"`
+	LastUsedAt     *time.Time `gorm:"column:last_used_at" json:"lastUsedAt"`
+	LastUsedIP     string     `gorm:"column:last_used_ip;size:64;not null;default:''" json:"lastUsedIp"`
+	Remark         string     `gorm:"column:remark;size:200;not null;default:''" json:"remark"`
+	CreatedBy      string     `gorm:"column:created_by;size:50;not null;default:''" json:"createdBy"`
+	CreatedAt      time.Time  `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
+	UpdatedAt      time.Time  `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
+}
+
+func (ApiKey) TableName() string { return "api_keys" }
+
 

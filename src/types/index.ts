@@ -360,3 +360,43 @@ export interface JobStatsDTO {
   todayFailed: number;
   targets: JobTargetDTO[];
 }
+
+export interface ApiKeyScopeDTO {
+  key: string;
+  label: string;
+  type: string;
+}
+
+export interface ApiKeyDTO {
+  id: number;
+  name: string;
+  keyPrefix: string;
+  keyMasked: string;
+  ownerId: number;
+  ownerUsername: string;
+  scopes: string[];
+  allowedIps: string[];
+  status: number;
+  expiresAt: string | null;
+  usageCount: number;
+  lastUsedAt: string | null;
+  lastUsedIp: string;
+  remark: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ApiKeyStatsDTO {
+  totalKeys: number;
+  activeKeys: number;
+  revokedKeys: number;
+  expiredKeys: number;
+  totalUsage: number;
+  availableScopes: ApiKeyScopeDTO[];
+}
+
+export interface ApiKeySecretResultDTO {
+  apiKey: ApiKeyDTO;
+  plainKey: string;
+}

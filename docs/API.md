@@ -78,5 +78,14 @@
 | 定时任务 | PATCH | `/api/v1/jobs/:id/status` | `system:job:update` | 启用或暂停任务调度 |
 | 定时任务 | POST | `/api/v1/jobs/:id/run` | `system:job:run` | 立即手动触发一次任务并返回最新任务状态与执行日志 |
 | 定时任务 | DELETE | `/api/v1/jobs/:id` | `system:job:delete` | 删除定时任务及其关联执行日志 |
+| API 密钥 | GET | `/api/v1/api-keys/stats` | `system:api_key:list` | 统计密钥总数、生效/停用/过期数、累计调用次数及可选授权范围 |
+| API 密钥 | GET | `/api/v1/api-keys` | `system:api_key:list` | API 密钥分页查询（keyword, status；永不返回明文或哈希） |
+| API 密钥 | POST | `/api/v1/api-keys` | `system:api_key:create` | 新增 API 密钥（仅返回一次明文 `plainKey`，数据库仅存 SHA-256 摘要） |
+| API 密钥 | PUT | `/api/v1/api-keys/:id` | `system:api_key:update` | 编辑名称、授权范围、允许来源 IP、过期时间及备注 |
+| API 密钥 | PATCH | `/api/v1/api-keys/:id/status` | `system:api_key:update` | 启用或停用 API 密钥 |
+| API 密钥 | POST | `/api/v1/api-keys/:id/rotate` | `system:api_key:update` | 轮换密钥（旧密钥立即失效，仅返回一次新明文 `plainKey`） |
+| API 密钥 | DELETE | `/api/v1/api-keys/:id` | `system:api_key:delete` | 永久删除 API 密钥 |
+
+> **开放接口鉴权**：外部集成可在请求头传递 `X-API-Key: gsk_...` 替代 Bearer JWT。服务端仅按「密钥授权范围 ∩ 所属账号权限」校验（不继承超管绕过），并实时校验启停状态、过期时间及来源 IP 白名单。
 
 
